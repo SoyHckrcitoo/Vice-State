@@ -56,8 +56,15 @@ jobs:
           } else {
             gh release create v0.2 @assets --title "VICE STATE v0.2 — España entera en miniatura" --notes-file .github/release-notes-v0.2.md
           }
+  # Web de descarga: se despliega docs/ a GitHub Pages
+  # (https://soyhckrcitoo.github.io/Vice-State/). Requiere Pages habilitado
+  # con origen "GitHub Actions" en Settings → Pages del repo; mientras no
+  # esté habilitado este job falla sin bloquear la release
+  # (continue-on-error). Alternativa equivalente: servir la rama main /docs
+  # desde esos mismos ajustes y borrar este job.
   pages:
     runs-on: ubuntu-latest
+    continue-on-error: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -77,6 +84,8 @@ jobs:
   release-linux-mac:
     needs: release
     strategy:
+      # Que un fallo en Mac no cancele Linux ni al revés.
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -97,9 +106,10 @@ jobs:
           node build.mjs
           mkdir -p electron/game
           cp dist/VICE-STATE-JUGAR.html electron/game/index.html
-          if [ -f electron/build/icon.png.b64 ]; then
-            base64 -d electron/build/icon.png.b64 > electron/build/icon.png
-          fi
+          # Iconos en base64: decodificar con Python3 (multiplataforma).
+          # El `base64 -d` de GNU no existe en macOS (BSD usa -D) y rompía
+          # el job de Mac con "base64: invalid argument".
+          python3 -c "import base64,os; [open('electron/build/icon.'+e,'wb').write(base64.b64decode(open('electron/build/icon.'+e+'.b64').read())) for e in ('png','ico') if os.path.exists('electron/build/icon.'+e+'.b64')]"
           cd electron
           npm install --no-audit --no-fund
           npm run ${{ matrix.script }}
