@@ -1,4 +1,4 @@
-# VICE STATE v0.4 — España entera en miniatura, personas y coches realistas
+# VICE STATE v0.5 — NPCs vivos, robo de coche e interiores en todos los edificios
 
 Mundo abierto original de **SoyHckrcitoo** con **doble protagonista**:
 **Marco Vidal** y **Lola Ferrer**, pareja criminal propia. Pulsa **Tab** (o los
@@ -53,8 +53,10 @@ armadura, misión, posición, coche y configuración.
 | Flechas / Q | Girar la cámara sin ratón |
 | Shift | Correr a pie |
 | Espacio | Saltar · freno de mano en coche |
-| F | Entrar / salir de un coche (la puerta se abre) |
-| E | Interactuar (La Brasa, taller, gasolinera) |
+| F | Entrar / salir de un coche · robar uno ocupado (forcejeo animado) |
+| E | Hablar con cualquier persona / interactuar (taller, gasolinera) |
+| 1–4 | Elegir respuesta en una conversación |
+| V | Puñetazo a pie |
 | C | Cámara: tercera persona / capó / cinematográfica |
 | R | Radio del coche (3 emisoras originales + apagado) |
 | M | Mapa completo de España |
@@ -62,7 +64,45 @@ armadura, misión, posición, coche y configuración.
 | F3 | Mostrar FPS |
 | F11 | Pantalla completa (app de Windows) |
 
-## Qué hay en v0.4
+## Qué hay en v0.5
+
+- **IA de NPCs por arquetipos**: ciudadanos que huyen, graban con el móvil,
+  miran o llaman a la policía; valientes que se encaran y pegan; bandas
+  inventadas por zona (**Los del Neón**, **Marea Sur**, **Meseta Crew**, con
+  pañuelo de color) que defienden su territorio, persiguen, pegan y algunos
+  disparan con arma visible, fogonazo, trazadora y sonido; comerciantes que
+  venden comida y dan encargos; policía que busca cobertura, apunta y
+  dispara con 3+ estrellas. Reaccionan a robos, casi atropellos, puñetazos
+  y disparos cercanos.
+- **Hablar con todas las personas** (E): cualquier peatón, banda, policía o
+  comerciante tiene nombre inventado y diálogo ramificado según arquetipo,
+  zona, hora y búsqueda. Cada respuesta hace algo: información real de
+  sitios, dinero, comida que cura, encargo secundario, negociar paz con una
+  banda, sobornar o entregarte a la policía, amenazar y que huya o pelee.
+- **Robo de coche animado**: los coches ocupados llevan conductor visible.
+  Con F tiras de la puerta, el conductor sale asustado o se resiste según su
+  arquetipo, hay forcejeo corto y entras; los testigos graban/llaman y la
+  banda defiende su coche. Cancelable moviéndote o con F.
+- **Combate a puños** (V): salud de NPC, caída y levantada, botín, y
+  consecuencias con policía y bandas. Sin gore.
+- **Interiores en TODOS los edificios**: cada edificio (~350 registrados en
+  toda España) tiene puerta física articulada en su fachada que se abre al
+  acercarte y se entra **caminando**, sin botones ni pantallas de carga.
+  Interior procedural en planta baja por tipo —vivienda, tienda, bar,
+  restaurante, oficina, taller, comisaría, hospital, discoteca, almacén,
+  hangar, museo, iglesia— con suelo, paredes, mobiliario con colisión, luz
+  interior y un NPC dentro con quien hablar. Solo el edificio cercano tiene
+  interior activo (streaming/culling); en PC PATATA se simplifica.
+- **Animaciones trabajadas** sobre los huesos Rocketbox: miedo con manos
+  arriba, puñetazo/empuje/tirón de puerta, apuntar y disparar con retroceso,
+  golpe recibido, caída, gestos al hablar y huida. Siguen sin existir clips
+  libres de correr/agacharse: son procedurales documentados.
+- **Límite honesto frente a GTA V**: los modelos no son «mínimo GTA V» ni
+  hiperrealistas; en un navegador con assets libres eso no es alcanzable.
+  La v0.5 empuja materiales, iluminación, sombras de contacto y variedad
+  (ropa/pelo/pañuelos de banda) sobre los Rocketbox MIT de la v0.4.
+
+## Qué había en v0.4
 
 - **Personas realistas de verdad**: Marco, Lola, peatones y policía son
   avatares **Microsoft Rocketbox** (MIT) con proporciones humanas reales,
@@ -182,7 +222,7 @@ npm install
 npm run build:win       # genera dist/VICE-STATE.exe portable
 ```
 
-Verificación headless (Electron + Xvfb): `test-v04.cjs` (personajes y coches modelo, doble protagonista, misiones, FSR/Patata, capturas e historia completa), `test-v03.cjs` (doble protagonista, animaciones, misiones alternas, peatones, guardado de ambos, FSR/Patata, capturas e historia completa) y `test-v02.cjs` (carga, caminar,
+Verificación headless (Electron + Xvfb): `test-v05.cjs` (diálogo por arquetipo, banda que dispara, valiente que pega, puñetazo, policía, robo de coche con huida y con resistencia, interiores entrando/saliendo caminando de 7 tipos, NPC interior, Tab/guardado/FSR/Patata), `test-v04.cjs` (personajes y coches modelo, doble protagonista, misiones, FSR/Patata, capturas e historia completa), `test-v03.cjs` (doble protagonista, animaciones, misiones alternas, peatones, guardado de ambos, FSR/Patata, capturas e historia completa) y `test-v02.cjs` (carga, caminar,
 conducir, misión 1, policía, lluvia, interior, mapa, taller, guardado,
 calidades, FSR, Barcelona/GPS e historia completa) y `shots-v02.cjs` para
 capturas. En la VM de desarrollo el render es SwiftShader por CPU (1–2 FPS):
