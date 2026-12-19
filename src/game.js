@@ -1,7 +1,11 @@
 /* ============================================================
-   VICE STATE v0.2 — mundo abierto original de SoyHckrcitoo
-   España entera en miniatura jugable. Todo el contenido
-   (ciudad, historia, personajes, vehículos) es original.
+   VICE STATE v0.3 — mundo abierto original de SoyHckrcitoo
+   España entera en miniatura jugable con DOBLE PROTAGONISTA:
+   Marco Vidal y Lola Ferrer, pareja criminal original (Tab para
+   cambiar; cada uno conserva posición, coche, salud y chaleco;
+   el dinero es compartido). Todo el contenido (ciudad, historia,
+   personajes, vehículos) es original: ningún asset, modelo, cara,
+   ropa ni nombre de Rockstar/GTA.
    Motor: Three.js r170 (MIT). Texturas PBR CC0 de Poly Haven
    embebidas (ver LICENCIAS-ASSETS.md); el resto del arte se
    genera por código. Funciona offline y ligero en Intel UHD.
@@ -130,6 +134,7 @@ const S = {
   raining:false, rainAmt:0, weatherTimer:60,
   camMode:0,              // 0 tercera, 1 capó, 2 cinematográfica
   radio:0,                // 0 apagada, 1..3 emisoras
+  hero:"marco",           // protagonista activo: marco | lola (v0.3)
   fps:60, showFps:false,
   loseTimer:0, bustTimer:0, lastCrime:-99, playTime:0,
   settings:{quality:"alta",patata:false,res:1,fsr:"calidad",weather:"auto",
@@ -151,11 +156,23 @@ function fsrScale(){ return FSR_MODES[S.settings.fsr]||1; }
 
 /* ---------- Guardado ---------- */
 const SAVE_KEY="vice-state-save-v1";
+function heroSnapshot(h){
+  const inInterior = h.id===S.hero && S.mode==="interior";
+  return {x:inInterior?PLACES.restaurante.x:h.pos.x,
+    z:inInterior?PLACES.restaurante.z+12.5:h.pos.z,
+    heading:h.heading,health:Math.round(h.health),armor:Math.round(h.armor),
+    inCar:!!h.car,
+    car:h.car?{type:h.car.type,color:h.car.color,x:h.car.pos.x,z:h.car.pos.z,
+      heading:h.car.heading,health:h.car.health}:null};
+}
 function saveGame(silent){
   try{
+    syncHeroFromPlayer();
     const car = player.car;
-    const data={money:S.money,health:S.health,armor:S.armor,mission:S.mission,step:S.step,storyDone:S.storyDone,
+    const data={version:3,money:S.money,health:S.health,armor:S.armor,mission:S.mission,step:S.step,storyDone:S.storyDone,
       timeH:S.timeH,settings:S.settings,playTime:S.playTime,
+      active:S.hero,
+      heroes:{marco:heroSnapshot(HEROES.marco),lola:heroSnapshot(HEROES.lola)},
       pos:S.mode==="interior"?{x:PLACES.restaurante.x,z:PLACES.restaurante.z+12.5}:{x:player.pos.x,z:player.pos.z},
       car: car?{type:car.type,color:car.color,x:car.pos.x,z:car.pos.z,heading:car.heading,health:car.health}:null};
     localStorage.setItem(SAVE_KEY,JSON.stringify(data));
@@ -301,7 +318,8 @@ const sky=new THREE.Mesh(new THREE.SphereGeometry(400,24,14),new THREE.ShaderMat
     void main(){float h=clamp(vW.y,-0.08,1.0);
       vec3 c=mix(bot,mid,smoothstep(0.0,0.22,h)); c=mix(c,top,smoothstep(0.18,0.65,h));
       float s=max(dot(normalize(vW),normalize(sunDir)),0.0);
-      c+=sunCol*(pow(s,220.0)*1.4+pow(s,9.0)*0.38);
+      c+=sunCol*(pow(s,260.0)*1.7+pow(s,18.0)*0.5+pow(s,3.0)*0.16);
+      c+=bot*pow(1.0-clamp(h,0.0,1.0),6.0)*0.35;
       gl_FragColor=vec4(c,1.0);}`}));
 scene.add(sky);
 /* Estrellas */
@@ -472,14 +490,15 @@ const FACADE_STYLES={
   metal:{base:"metal",tint:"#b9c4c9",win:"#22303c",cols:3,rows:3}
 };
 const _facadeCache={};
-function facadeTextures(style){
-  if(_facadeCache[style])return _facadeCache[style];
+function facadeTextures(style,variant){
+  const cacheKey=style+"#"+(variant||0);
+  if(_facadeCache[cacheKey])return _facadeCache[cacheKey];
   const st=FACADE_STYLES[style]||FACADE_STYLES.estuco;
   const W=512,H=512;
   const mapC=document.createElement("canvas");mapC.width=W;mapC.height=H;
   const emiC=document.createElement("canvas");emiC.width=W;emiC.height=H;
   const lit=[]; // qué ventanas se encienden (fijo por estilo)
-  let seed=style.length*7919+13;
+  let seed=style.length*7919+13+(variant||0)*104729;
   const srnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
   for(let i=0;i<st.cols*st.rows;i++)lit.push(srnd());
   function draw(baseImg){
@@ -494,7 +513,7 @@ function facadeTextures(style){
     e.fillStyle="#000";e.fillRect(0,0,W,H);
     for(let r=0;r<st.rows;r++)for(let c=0;c<st.cols;c++){
       const x=c*cw+cw*0.2,y=r*ch+ch*0.16,w=cw*0.6,h=ch*0.62;
-      const idx=r*st.cols+c, isLit=lit[idx]<0.5;
+      const idx=r*st.cols+c, isLit=lit[idx]<0.64;
       // marco y antepecho
       g.fillStyle="rgba(240,240,238,.9)";g.fillRect(x-4,y-4,w+8,h+8);
       g.fillStyle="rgba(90,84,80,.9)";g.fillRect(x-6,y+h+4,w+12,5);
@@ -525,15 +544,15 @@ function facadeTextures(style){
   map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=8;
   const emi=new THREE.CanvasTexture(emiC);emi.colorSpace=THREE.SRGBColorSpace;
   emi.wrapS=emi.wrapT=THREE.RepeatWrapping;
-  const out={map,emi};_facadeCache[style]=out;return out;
+  const out={map,emi};_facadeCache[cacheKey]=out;return out;
 }
 const _win=facadeTextures("estuco");
 const windowTex=_win.map, windowEmissive=_win.emi;
 const facadeMats={}; // estilo|bucket -> material (emissiveIntensity global de noche)
-function facadeMat(style,bucket){
-  const key=style+"|"+bucket;
+function facadeMat(style,bucket,variant){
+  const key=style+"|"+bucket+"|"+(variant||0);
   if(facadeMats[key])return facadeMats[key];
-  const tex=facadeTextures(style);
+  const tex=facadeTextures(style,variant||0);
   const map=tex.map.clone();map.needsUpdate=true;
   const emi=tex.emi.clone();emi.needsUpdate=true;
   const repY=[1,2,3,5][bucket]||2, repX=[1,2,2,3][bucket]||2;
@@ -545,7 +564,53 @@ function facadeMat(style,bucket){
   facadeMats[key]=m;return m;
 }
 function setFacadeNight(night){
-  for(const k in facadeMats)facadeMats[k].emissiveIntensity=night*1.15;
+  for(const k in facadeMats)facadeMats[k].emissiveIntensity=night*1.55;
+  for(const m of shopMats)m.emissiveIntensity=0.1+night*1.15;
+}
+const shopMats=[];
+const SHOP_SIGNS=[["CAFÉ","#2a1408","#ffb35c"],["MODA","#1c0630","#ff9ecb"],
+  ["MERCADO","#0a2a1c","#7dffb0"],["LIBROS","#123a5e","#9be7ff"]];
+function shopfrontTex(variant){
+  const [label,bg,fg]=SHOP_SIGNS[variant%SHOP_SIGNS.length];
+  return canvasTex(512,256,(g,w,h)=>{
+    g.fillStyle="#241a20";g.fillRect(0,0,w,h);
+    g.fillStyle=bg;g.fillRect(0,0,w,52);
+    g.fillStyle=fg;g.font="900 34px 'Segoe UI',Arial";g.textAlign="center";
+    g.shadowColor=fg;g.shadowBlur=14;g.fillText(label,w/2,38);g.shadowBlur=0;
+    // interior: estanterías, mostrador y siluetas
+    const grad=g.createLinearGradient(0,52,0,h);
+    grad.addColorStop(0,"#ffe9c4");grad.addColorStop(1,"#b8845a");
+    g.fillStyle=grad;g.fillRect(14,62,w-28,h-76);
+    for(let shelf=0;shelf<3;shelf++){
+      const y=92+shelf*44;
+      g.fillStyle="rgba(90,58,36,.9)";g.fillRect(26,y+26,w-52,6);
+      for(let i=0;i<16;i++){
+        g.fillStyle=["#e2574c","#19c8d8","#ffd23f","#2e9e5b","#ff409f"][(i+shelf+variant)%5];
+        g.fillRect(34+i*28,y+((i*7)%9),16,26-((i*7)%9));
+      }
+    }
+    g.fillStyle="rgba(40,26,20,.85)";
+    g.beginPath();g.arc(120+variant*70,168,13,0,7);g.fill();
+    g.fillRect(104+variant*70,180,32,52);
+    g.beginPath();g.arc(360-variant*40,172,12,0,7);g.fill();
+    g.fillRect(346-variant*40,183,28,49);
+    // cristal con reflejo y marcos
+    const gl=g.createLinearGradient(0,52,w,h);
+    gl.addColorStop(0,"rgba(200,235,255,.42)");gl.addColorStop(0.4,"rgba(200,235,255,.05)");
+    gl.addColorStop(0.62,"rgba(200,235,255,.3)");gl.addColorStop(1,"rgba(200,235,255,.04)");
+    g.fillStyle=gl;g.fillRect(14,62,w-28,h-76);
+    g.fillStyle="#17121c";
+    for(let i=0;i<=4;i++)g.fillRect(12+i*(w-24)/4,58,7,h-70);
+    g.fillRect(10,58,w-20,8);g.fillRect(10,h-16,w-20,8);
+    g.fillRect(w/2-4,120,8,h-136); // puerta central
+  },true);
+}
+function shopfrontMat(variant){
+  const tex=shopfrontTex(variant);
+  const m=new THREE.MeshStandardMaterial({map:tex,emissive:0xffd9a0,
+    emissiveMap:tex,emissiveIntensity:0.1,roughness:0.24,metalness:0.25,
+    envMapIntensity:1.1,envMap:window.__envTex});
+  shopMats.push(m);return m;
 }
 function signTex(text,bg,fg){
   return canvasTex(512,128,(g,w,h)=>{
@@ -994,13 +1059,14 @@ function buildCity(){
   const groups={};
   buildingData.forEach(b=>{
     const bucket=b.h<11?0:b.h<24?1:b.h<45?2:3;
-    const key=b.style+"|"+bucket;
+    const variant=Math.abs(Math.round(b.x*3+b.z*7))%2;
+    const key=b.style+"|"+bucket+"|"+variant;
     (groups[key]=groups[key]||[]).push(b);
   });
   for(const key in groups){
-    const [style,bucket]=key.split("|");
+    const [style,bucket,variant]=key.split("|");
     const list=groups[key];
-    const inst=new THREE.InstancedMesh(geo,facadeMat(style,+bucket),list.length);
+    const inst=new THREE.InstancedMesh(geo,facadeMat(style,+bucket,+variant),list.length);
     list.forEach((b,i)=>{
       m4.makeScale(b.w,b.h,b.d);m4.setPosition(b.x,0,b.z);
       inst.setMatrixAt(i,m4);
@@ -1028,6 +1094,17 @@ function buildCity(){
   });
   roofInst.castShadow=true;corniceInst.castShadow=true;
   scene.add(roofInst);scene.add(corniceInst);scene.add(plinthInst);
+  // locales en planta baja: escaparate con interior en cada edificio
+  for(let variant=0;variant<4;variant++){
+    const list=buildingData.filter((b,i)=>i%4===variant&&b.h>5);
+    if(!list.length)continue;
+    const shopInst=new THREE.InstancedMesh(geo,shopfrontMat(variant),list.length);
+    list.forEach((b,i)=>{
+      m4.makeScale(b.w+0.34,3.1,b.d+0.34);m4.setPosition(b.x,0,b.z);
+      shopInst.setMatrixAt(i,m4);
+    });
+    scene.add(shopInst);PATATA_HIDE.push(shopInst);
+  }
   // detalle de azotea: aires acondicionados, depósitos y antenas
   const acList=buildingData.filter(()=>Math.random()<0.75);
   const acInst=new THREE.InstancedMesh(new THREE.BoxGeometry(1.7,1,1.2),
@@ -1078,9 +1155,7 @@ function specialBuilding(x,z,w,d,h,color,sign,signBg,signFg,signY){
   cornice.position.set(x,h-0.45,z);g.add(cornice);
   // escaparate de cristal + toldo + puerta
   const shopGlass=new THREE.Mesh(new THREE.BoxGeometry(w*0.86,2.9,0.24),
-    new THREE.MeshStandardMaterial({color:0x9fb6c4,map:windowTex,roughness:0.12,metalness:0.4,
-      envMapIntensity:1.2,envMap:window.__envTex,emissive:0xffbe78,
-      emissiveMap:windowEmissive,emissiveIntensity:0.14}));
+    shopfrontMat(sign==="NEÓN"?1:sign==="LA BRASA"?0:2));
   shopGlass.position.set(x,1.55,z+d/2+0.1);g.add(shopGlass);neonMats.push(shopGlass.material);
   const awnCol=sign==="NEÓN"?0xff409f:sign==="LA BRASA"?0xe2574c:0x19a8b8;
   const awning=new THREE.Mesh(new THREE.BoxGeometry(w*0.9,0.14,2.1),
@@ -1447,6 +1522,244 @@ const lampGlowPtsObj=new THREE.Points(lampGlowGeo,lampGlowMat);scene.add(lampGlo
     scene.add(grp);addCollider(x,z,2,2,6);
   });
 }
+/* ---------- Detalle urbano v0.3 (instanciado, barato) ----------
+   Bordillos, pavimento táctil, alcantarillas, desgaste de asfalto,
+   papeleras, bolardos, árboles urbanos, paradas de bus y terrazas.
+   Todo instanciado o en pocos grupos; en PC PATATA desaparece. */
+{
+  const dm=new THREE.Object3D();
+  const inst=(geo,mat,list,shadow)=>{
+    if(!list.length)return null;
+    const m=new THREE.InstancedMesh(geo,mat,list.length);
+    list.forEach((it,i)=>{dm.position.set(it[0],it[1],it[2]);
+      dm.rotation.set(it[3]||0,it[4]||0,it[5]||0);
+      dm.scale.set(it[6]||1,it[7]||1,it[8]||1);dm.updateMatrix();
+      m.setMatrixAt(i,dm.matrix);});
+    if(shadow)m.castShadow=true;
+    m.receiveShadow=true;scene.add(m);PATATA_HIDE.push(m);return m;
+  };
+  // bordillos a lo largo de las aceras (segmentos entre cruces)
+  const curbs=[];
+  AVENUES.forEach(x=>[-1,1].forEach(sd=>{
+    let z=-238;
+    for(const cz of STREETS){
+      const g0=cz-ROAD_W/2-2.6;
+      if(g0-z>6)curbs.push([x+sd*(ROAD_W/2+0.18),0.09,(z+g0)/2,0,0,0,0.36,0.18,g0-z]);
+      z=Math.max(z,cz+ROAD_W/2+2.6);
+    }
+    if(238-z>6)curbs.push([x+sd*(ROAD_W/2+0.18),0.09,(z+238)/2,0,0,0,0.36,0.18,238-z]);
+  }));
+  STREETS.forEach(z=>[-1,1].forEach(sd=>{
+    let x=-238;
+    for(const cx of AVENUES){
+      const g0=cx-ROAD_W/2-2.6;
+      if(g0-x>6&&x<160)curbs.push([(x+Math.min(g0,162))/2,0.09,z+sd*(ROAD_W/2+0.18),
+        0,0,0,Math.min(g0,162)-x,0.18,0.36]);
+      x=Math.max(x,cx+ROAD_W/2+2.6);
+    }
+    if(x<160)curbs.push([(x+162)/2,0.09,z+sd*(ROAD_W/2+0.18),0,0,0,162-x,0.18,0.36]);
+  }));
+  inst(new THREE.BoxGeometry(1,1,1),
+    new THREE.MeshStandardMaterial({color:0xb9b2a4,roughness:0.95}),curbs);
+  // pavimento táctil amarillo en las esquinas de los pasos de cebra
+  const tactile=[];
+  AVENUES.forEach(x=>STREETS.forEach(z=>{
+    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz])=>
+      tactile.push([x+sx*(ROAD_W/2+1.15),0.175,z+sz*(ROAD_W/2+1.15),0,0,0,1.5,0.03,1.5]));
+  }));
+  inst(new THREE.BoxGeometry(1,1,1),
+    new THREE.MeshStandardMaterial({color:0xd8a928,roughness:0.9}),tactile);
+  // alcantarillas y desgaste/parches del asfalto
+  const manholes=[],wear=[];
+  AVENUES.forEach(x=>{for(let z=-228;z<232;z+=37)
+    manholes.push([x+rand(-4,4),0.04,z+rand(-6,6),-Math.PI/2,0,0,1,1,1]);});
+  STREETS.forEach(z=>{for(let x=-228;x<155;x+=41)
+    manholes.push([x+rand(-6,6),0.041,z+rand(-4,4),-Math.PI/2,0,0,1,1,1]);});
+  for(let i=0;i<130;i++){
+    const onAve=Math.random()<0.5;
+    wear.push([onAve?pick(AVENUES)+rand(-5,5):rand(-228,152),0.032,
+      onAve?rand(-232,232):pick(STREETS)+rand(-5,5),
+      -Math.PI/2,0,rand(0,3.14),rand(2,6),rand(1.4,3.6),1]);
+  }
+  inst(new THREE.CircleGeometry(0.55,14),
+    new THREE.MeshStandardMaterial({color:0x2c3036,roughness:0.6,metalness:0.55}),manholes);
+  inst(new THREE.CircleGeometry(1,12),
+    new THREE.MeshBasicMaterial({color:0x14161a,transparent:true,opacity:0.32,depthWrite:false}),wear);
+  // papeleras y bolardos en las aceras
+  const bins=[],bollards=[];
+  AVENUES.forEach(x=>{for(let z=-220;z<228;z+=44){
+    if(STREETS.some(s=>Math.abs(z-s)<12))continue;
+    bins.push([x+(Math.random()<.5?-1:1)*(ROAD_W/2+1.9),0.16,z+rand(-5,5),0,rand(0,3),0,1,1,1]);
+  }});
+  AVENUES.forEach(x=>STREETS.forEach(z=>{
+    [[-1,-1],[1,1]].forEach(([sx,sz])=>
+      bollards.push([x+sx*(ROAD_W/2+1.1),0.16,z+sz*(ROAD_W/2+2.2),0,0,0,1,1,1]));
+  }));
+  const binBody=new THREE.CylinderGeometry(0.34,0.3,0.85,10);binBody.translate(0,0.43,0);
+  const binRim=new THREE.CylinderGeometry(0.38,0.38,0.09,10);binRim.translate(0,0.89,0);
+  inst(mergeGeos([binBody,binRim]),
+    new THREE.MeshStandardMaterial({color:0x2e6e4e,roughness:0.55,metalness:0.45}),bins,true);
+  const bolBody=new THREE.CylinderGeometry(0.11,0.13,0.78,8);bolBody.translate(0,0.39,0);
+  const bolBand=new THREE.CylinderGeometry(0.125,0.125,0.14,8);bolBand.translate(0,0.62,0);
+  inst(mergeGeos([bolBody]),lampPoleMat,bollards,true);
+  inst(mergeGeos([bolBand]),
+    new THREE.MeshStandardMaterial({color:0xf2f2f2,roughness:0.6}),bollards);
+  // árboles urbanos (tronco + copa) en las avenidas
+  const treeSpots=[];
+  AVENUES.forEach(x=>{for(let z=-224;z<230;z+=29){
+    if(STREETS.some(s=>Math.abs(z-s)<13))continue;
+    treeSpots.push([x+(z%58<29?-1:1)*(ROAD_W/2+2.35),0.16,z+rand(-4,4),
+      0,rand(0,6.28),0,rand(0.85,1.25),rand(0.9,1.3),rand(0.85,1.25)]);
+  }});
+  STREETS.forEach(z=>{for(let x=-224;x<150;x+=33){
+    if(AVENUES.some(a=>Math.abs(x-a)<13))continue;
+    if(Math.random()<0.55)treeSpots.push([x+rand(-4,4),0.16,
+      z+(x%66<33?-1:1)*(ROAD_W/2+2.35),0,rand(0,6.28),0,
+      rand(0.85,1.2),rand(0.9,1.25),rand(0.85,1.2)]);
+  }});
+  const uTrunk=new THREE.CylinderGeometry(0.14,0.22,2.6,7);uTrunk.translate(0,1.3,0);
+  const uCanopy=new THREE.IcosahedronGeometry(1.55,1);
+  uCanopy.scale(1,0.88,1);uCanopy.translate(0,3.6,0);
+  const uCanopy2=new THREE.IcosahedronGeometry(1.05,1);
+  uCanopy2.translate(0.85,3.05,0.4);
+  inst(uTrunk,new THREE.MeshStandardMaterial({color:0x6b4a32,roughness:1}),treeSpots,true);
+  const canopyInst=inst(mergeGeos([uCanopy,uCanopy2]),
+    new THREE.MeshStandardMaterial({color:0x3f7d3a,roughness:0.95,flatShading:true}),
+    treeSpots,true);
+  if(canopyInst)treeSpots.forEach((_,i)=>
+    canopyInst.setColorAt(i,new THREE.Color().setHSL(0.3+((i*29)%10)*0.008,0.45,0.3+((i*41)%10)*0.02)));
+  // paradas de bus con cristal, banco y cartel
+  const busGlass=new THREE.MeshStandardMaterial({color:0x9fd0e8,roughness:0.1,
+    metalness:0.4,envMapIntensity:1.4,transparent:true,opacity:0.45,envMap:window.__envTex});
+  [[31.5,-88,0],[31.5,32,0],[-49.5,-28,Math.PI],[91.5,-148,0],[-109.5,68,Math.PI],[11.5,128,0]]
+  .forEach(([x,z,ry])=>{
+    const g=new THREE.Group();g.position.set(x,0.16,z);g.rotation.y=ry;
+    const back=new THREE.Mesh(new THREE.BoxGeometry(4.6,2.3,0.08),busGlass);
+    back.position.set(0,1.35,-0.85);g.add(back);
+    const roof=new THREE.Mesh(new THREE.BoxGeometry(5,0.12,2),
+      new THREE.MeshStandardMaterial({color:0x2e343b,roughness:0.6,metalness:0.5}));
+    roof.position.set(0,2.62,0);roof.castShadow=true;g.add(roof);
+    [-2.2,2.2].forEach(ox=>{
+      const post=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,2.6,7),lampPoleMat);
+      post.position.set(ox,1.3,-0.85);g.add(post);});
+    const bench=new THREE.Mesh(new THREE.BoxGeometry(3.8,0.1,0.5),benchMat);
+    bench.position.set(0,0.62,-0.45);g.add(bench);
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,3.1,7),lampPoleMat);
+    pole.position.set(3.1,1.55,0.4);g.add(pole);
+    const sign=new THREE.Mesh(new THREE.PlaneGeometry(1.15,0.85),
+      new THREE.MeshBasicMaterial({map:signTex("BUS","#0a3a5e","#ffffff"),side:THREE.DoubleSide}));
+    sign.position.set(3.1,2.95,0.4);g.add(sign);
+    mergeStatic(g,c=>c.material===busGlass||c.material&&c.material.map&&c.material.isMeshBasicMaterial);
+    scene.add(g);PATATA_HIDE.push(g);
+  });
+  // terrazas de café junto a La Brasa y el Neón
+  const terrace=(cx,cz)=>{
+    const g=new THREE.Group();
+    for(let i=0;i<5;i++){
+      const x=cx+(i-2)*3.4,z=cz+((i%2)*2.2);
+      const top=new THREE.Mesh(new THREE.CylinderGeometry(0.75,0.75,0.07,12),
+        new THREE.MeshStandardMaterial({color:0xf6efe2,roughness:0.7}));
+      top.position.set(x,0.78,z);top.castShadow=true;g.add(top);
+      const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.78,6),lampPoleMat);
+      leg.position.set(x,0.39,z);g.add(leg);
+      const um=new THREE.Mesh(new THREE.ConeGeometry(1.7,0.55,9),
+        new THREE.MeshStandardMaterial({color:i%2?0xe2574c:0xf2e8d8,roughness:0.9}));
+      um.position.set(x,2.35,z);um.castShadow=true;g.add(um);
+      const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,2.3,6),lampPoleMat);
+      pole.position.set(x,1.15,z);g.add(pole);
+    }
+    mergeStatic(g);
+    scene.add(g);PATATA_HIDE.push(g);
+  };
+  terrace(PLACES.restaurante.x-2,PLACES.restaurante.z+14.5);
+  terrace(PLACES.discoteca.x,PLACES.discoteca.z+14);
+}
+/* ---------- Costa y campo v0.3 ----------
+   Arena mojada brillante + franjas de espuma animadas en Valencia,
+   Málaga y Palma; parcelas de cultivo con surcos, caminos de tierra,
+   balas de paja y postes de cerca en el campo entre ciudades. */
+window.__foamStrips=[];
+{
+  const wetSandMat=new THREE.MeshStandardMaterial({color:0xc9ae84,roughness:0.28,
+    metalness:0.05,envMapIntensity:1.15,envMap:window.__envTex});
+  const foamStripMat=()=>new THREE.MeshBasicMaterial({color:0xffffff,
+    transparent:true,opacity:0.4,depthWrite:false});
+  const coast=(x,z,len,ry)=>{
+    const wet=new THREE.Mesh(new THREE.PlaneGeometry(5.5,len),wetSandMat);
+    wet.rotation.order="YXZ";wet.rotation.y=ry;wet.rotation.x=-Math.PI/2;
+    wet.position.set(x,0.028,z);wet.receiveShadow=true;scene.add(wet);
+    PATATA_HIDE.push(wet);
+    for(let i=0;i<3;i++){
+      const f=new THREE.Mesh(new THREE.PlaneGeometry(1.6+i*0.9,len*(0.92-i*0.07)),
+        foamStripMat());
+      f.rotation.order="YXZ";f.rotation.y=ry;f.rotation.x=-Math.PI/2;
+      const off=4.6+i*2.6;
+      f.position.set(x+Math.cos(ry)*off,0.045+i*0.006,z-Math.sin(ry)*off);
+      f.renderOrder=2;scene.add(f);PATATA_HIDE.push(f);
+      window.__foamStrips.push({mesh:f,baseX:f.position.x,baseZ:f.position.z,
+        ry,phase:i*1.35});
+    }
+  };
+  coast(894,40,430,0);            // Valencia
+  coast(-280,786,360,Math.PI/2);  // Málaga
+  coast(1104,230,220,0);          // Palma
+  // parcelas con surcos
+  const cropTex=canvasTex(256,256,(g,w,h)=>{
+    g.fillStyle="#8a9a5b";g.fillRect(0,0,w,h);
+    for(let x=0;x<w;x+=16){
+      g.fillStyle="rgba(60,80,40,.55)";g.fillRect(x,0,7,h);
+      g.fillStyle="rgba(220,230,170,.35)";g.fillRect(x+8,0,3,h);
+    }
+    for(let i=0;i<500;i++){g.fillStyle=`rgba(40,60,30,${Math.random()*0.25})`;
+      g.fillRect(Math.random()*w,Math.random()*h,3,3);}
+  },true);
+  cropTex.repeat.set(6,6);
+  const parcelMat=new THREE.MeshStandardMaterial({map:cropTex,roughness:1});
+  const parcels=[],dirtPaths=[],bales=[],fencePosts=[];
+  const nearHighway=(x,z,d)=>{
+    for(const [a,b] of HIGHWAYS){const A=ROAD_NODES[a],B=ROAD_NODES[b];
+      const vx=B.x-A.x,vz=B.z-A.z,L2=vx*vx+vz*vz;
+      const t=clamp(((x-A.x)*vx+(z-A.z)*vz)/L2,0,1);
+      if(dist2d(x,z,A.x+vx*t,A.z+vz*t)<d)return true;}
+    return false;
+  };
+  let guard=0;
+  while(parcels.length<110&&guard++<6000){
+    const x=rand(-980,980),z=rand(-760,800);
+    if(!inSpain(x,z))continue;
+    if(dist2d(x,z,0,0)<330)continue;
+    if(CITIES.some(c=>dist2d(x,z,c.x,c.z)<c.r+36))continue;
+    if(TOWNS.some(t=>dist2d(x,z,t.x,t.z)<70))continue;
+    if(nearHighway(x,z,34))continue;
+    const w=rand(55,125),d=rand(45,105),ry=(Math.random()<0.7?0:rand(-0.5,0.5));
+    parcels.push([x,0.016,z,-Math.PI/2,0,ry,w,d,1]);
+    if(Math.random()<0.5)dirtPaths.push([x+w/2+3,0.02,z,-Math.PI/2,0,ry+Math.PI/2,3.2,d,1]);
+    if(Math.random()<0.65)for(let k=0;k<3;k++)
+      bales.push([x+rand(-w/3,w/3),0.75,z+rand(-d/3,d/3),Math.PI/2,0,rand(0,3.14),1,1,1]);
+    if(Math.random()<0.6)for(let fx=-w/2;fx<w/2;fx+=7)
+      fencePosts.push([x+fx,0,z-d/2,0,0,0,1,1,1]);
+  }
+  const dm2=new THREE.Object3D();
+  const inst2=(geo,mat,list,shadow)=>{
+    if(!list.length)return null;
+    const m=new THREE.InstancedMesh(geo,mat,list.length);
+    list.forEach((it,i)=>{dm2.position.set(it[0],it[1],it[2]);
+      dm2.rotation.set(it[3]||0,it[4]||0,it[5]||0);
+      dm2.scale.set(it[6]||1,it[7]||1,it[8]||1);dm2.updateMatrix();
+      m.setMatrixAt(i,dm2.matrix);});
+    if(shadow)m.castShadow=true;
+    m.receiveShadow=true;scene.add(m);PATATA_HIDE.push(m);return m;
+  };
+  const parcelInst=inst2(new THREE.PlaneGeometry(1,1),parcelMat,parcels);
+  if(parcelInst)parcels.forEach((_,i)=>parcelInst.setColorAt(i,
+    new THREE.Color().setHSL(0.16+((i*37)%10)*0.016,0.42,0.42+((i*53)%10)*0.03)));
+  inst2(new THREE.PlaneGeometry(1,1),
+    new THREE.MeshStandardMaterial({color:0x9a7a52,roughness:1}),dirtPaths);
+  inst2(new THREE.CylinderGeometry(0.75,0.75,1.15,11),
+    new THREE.MeshStandardMaterial({color:0xd8b25a,roughness:1}),bales,true);
+  const postGeo=new THREE.BoxGeometry(0.14,1.05,0.14);postGeo.translate(0,0.52,0);
+  inst2(postGeo,new THREE.MeshStandardMaterial({color:0x7a5a3a,roughness:1}),fencePosts);
+}
 function updateSectors(cx,cz){
   const d=q().detail;
   for(const s of sectors) s.group.visible=dist2d(cx,cz,s.x,s.z)<d+80;
@@ -1564,11 +1877,12 @@ function buildCityCluster(city){
   const geo=new THREE.BoxGeometry(1,1,1);geo.translate(0,0.5,0);
   const groups={};
   list.forEach(b=>{const bucket=b.h<11?0:b.h<24?1:b.h<45?2:3;
-    (groups[b.style+"|"+bucket]=groups[b.style+"|"+bucket]||[]).push(b);});
+    const variant=Math.abs(Math.round(b.x+b.z))%2;
+    (groups[b.style+"|"+bucket+"|"+variant]=groups[b.style+"|"+bucket+"|"+variant]||[]).push(b);});
   const m4=new THREE.Matrix4(),col=new THREE.Color();
   for(const key in groups){
-    const [style,bucket]=key.split("|"),l=groups[key];
-    const inst=new THREE.InstancedMesh(geo,facadeMat(style,+bucket),l.length);
+    const [style,bucket,variant]=key.split("|"),l=groups[key];
+    const inst=new THREE.InstancedMesh(geo,facadeMat(style,+bucket,+variant),l.length);
     l.forEach((b,i)=>{m4.makeScale(b.w,b.h,b.d);m4.setPosition(b.x,0,b.z);
       inst.setMatrixAt(i,m4);
       inst.setColorAt(i,col.setHSL(0.05+srnd()*0.09,0.28+srnd()*0.25,0.78+srnd()*0.2));});
@@ -1727,7 +2041,7 @@ for(const t of TOWNS){
 /* relieve: cordilleras y olivares */
 window.__natureCull=[];
 {
-  const rockMat=new THREE.MeshStandardMaterial({color:0x6e7263,roughness:1,flatShading:true});
+  const rockMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true});
   const snowMat=new THREE.MeshStandardMaterial({color:0xf4f6f8,roughness:0.85,flatShading:true});
   const ranges=[
     {pts:[[360,-745],[560,-705],[820,-650]],h:64,snow:true},     // Pirineos
@@ -1741,7 +2055,17 @@ window.__natureCull=[];
    for(let i=0;i<pa.count;i++){const y=pa.getY(i);
      if(y>-0.49&&y<0.49){pa.setX(i,pa.getX(i)*(1+Math.sin(i*12.9898)*0.16));
        pa.setZ(i,pa.getZ(i)*(1+Math.cos(i*7.233)*0.16));}}
-   rockGeo.computeVertexNormals();}
+   rockGeo.computeVertexNormals();
+   const cols=[],cLow=new THREE.Color(0x5d7350),cMid=new THREE.Color(0x7a7268),
+     cHigh=new THREE.Color(0x9aa0a4),cSnow=new THREE.Color(0xf4f6f8),cc=new THREE.Color();
+   for(let i=0;i<pa.count;i++){
+     const t=pa.getY(i)+0.5;
+     if(t<0.42)cc.copy(cLow).lerp(cMid,t/0.42);
+     else if(t<0.78)cc.copy(cMid).lerp(cHigh,(t-0.42)/0.36);
+     else cc.copy(cHigh).lerp(cSnow,(t-0.78)/0.22);
+     cols.push(cc.r,cc.g,cc.b);
+   }
+   rockGeo.setAttribute("color",new THREE.Float32BufferAttribute(cols,3));}
   const snowGeo=new THREE.ConeGeometry(0.42,0.4,11);
   for(const r of ranges){
     const cones=[];
@@ -1907,7 +2231,7 @@ const INTERIOR={x:0,z:0,y:-60,w:26,d:18};
   const signM=new THREE.MeshBasicMaterial({map:signTex("LA BRASA · COCINA DE MAR","#2a0f1e","#ffb35c")});
   const sp=new THREE.Mesh(new THREE.PlaneGeometry(11,2.4),signM);
   sp.position.set(x-3,y+3.9,z-d/2+0.45); g.add(sp);
-  const lola=makePerson({skin:0xf2c49b,shirt:0xff409f,pants:0x2a1c3a,hair:0x4a2c14});
+  const lola=makePerson({skin:0xe8b48c,shirt:0xf4f6f8,pants:0x24304a,hair:0x222222,longHair:true}); // Nora, camarera
   lola.group.position.set(x-3,y,z-d/2+1.7); lola.group.rotation.y=0; g.add(lola.group);
   window.__lola=lola;
   const light=new THREE.PointLight(0xffd9a0,60,42,1.6);
@@ -1996,40 +2320,82 @@ function makePerson(opt){
     g.add(hip);return {hip,knee};
   }
   const aL=arm(-1),aR=arm(1),lL=leg(-1),lR=leg(1);
+  const phone=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.17,0.02),
+    new THREE.MeshStandardMaterial({color:0x14181e,roughness:0.3,metalness:0.4,
+      emissive:0x9be7ff,emissiveIntensity:0.55}));
+  phone.position.set(0.3,1.52,0.42);phone.rotation.x=-0.25;phone.visible=false;g.add(phone);
   mergeStatic(g,c=>c===torso||c.material===blobMat);
   g.scale.setScalar(scale);
   addBlob(g,0.95,0.95,0.025);
-  return {group:g,armL:aL.sh,armR:aR.sh,elL:aL.el,elR:aR.el,
+  return {group:g,phone,armL:aL.sh,armR:aR.sh,elL:aL.el,elR:aR.el,
           legL:lL.hip,legR:lR.hip,kneeL:lL.knee,kneeR:lR.knee,
           head,torso,phase:rand(0,6),baseY:0};
 }
 function animatePerson(p,speed,dt){
+  // velocidad suavizada: la mezcla idle/walk/run sigue la aceleración real
+  p.smoothSpeed=p.smoothSpeed===undefined?speed:
+    p.smoothSpeed+clamp(speed-p.smoothSpeed,-dt*14,dt*10);
+  const sp=p.smoothSpeed;
+  const heading=p.group.rotation.y;
+  let dh=heading-(p.lastHeading===undefined?heading:p.lastHeading);
+  while(dh>Math.PI)dh-=Math.PI*2; while(dh<-Math.PI)dh+=Math.PI*2;
+  p.lastHeading=heading;
+  const turnLean=dt>0?clamp(-dh/Math.max(dt,0.001)*0.055,-0.32,0.32):0;
+  p.leanZ=(p.leanZ||0)+(turnLean-(p.leanZ||0))*clamp(dt*8,0,1);
+  const accel=dt>0?clamp((speed-(p.prevSpeed||0))/dt,-9,9):0;
+  p.prevSpeed=speed;
+  const leanX=clamp(sp/7.6,0,1)*0.17+clamp(accel*0.012,-0.06,0.1);
+  if(p.phone)p.phone.visible=p.animState==="film";
   if(p.mixer){
-    const flee2=p.animState==="flee";
     let action="idle",ts=1;
-    if(flee2||speed>5.6){action="run";ts=clamp(speed/6.4,0.75,1.35);}
-    else if(speed>0.4){action="walk";ts=clamp(speed/3.4,0.7,1.5);}
-    else if(p.animState==="chat"){action="idle";ts=1.25;}
-    setPersonAction(p,action);
+    if(p.animState==="crouch"&&sp<3.2){action="crouch";ts=clamp(0.55+sp*0.35,0.55,1.5);}
+    else if(p.animState==="film"){action="shoot";ts=0.22;} // brazos al frente: grabando
+    else if(p.animState==="flee"||p.animState==="run"||sp>4.7){
+      action="run";ts=clamp(sp/6.6,0.72,1.32);}
+    else if(sp>0.35){action="walk";ts=clamp(sp/3.3,0.68,1.45);}
+    else if(p.animState==="chat"){action="idle";ts=1.3;}
+    setPersonAction(p,action,0.26);
     const act=p.actions[p.current];
     if(act)act.timeScale=ts;
     p.mixer.update(dt);
+    // gestos procedurales sobre huesos (tras el clip, aditivos)
+    const t=performance.now()/1000+(p.phase||0)*7;
+    if(p.bones){
+      if(p.animState==="chat"&&sp<0.4){
+        if(p.bones.RightArm)p.bones.RightArm.rotateX(-0.55+Math.sin(t*2.6)*0.34);
+        if(p.bones.RightForeArm)p.bones.RightForeArm.rotateX(-0.5+Math.cos(t*2.2)*0.3);
+        if(p.bones.LeftArm)p.bones.LeftArm.rotateX(-0.3+Math.cos(t*2.1)*0.24);
+        if(p.bones.Head){p.bones.Head.rotateY(Math.sin(t*1.15)*0.3);
+          p.bones.Head.rotateX(Math.sin(t*1.7)*0.08);}
+      }else if(p.animState==="watch"||p.animState==="film"){
+        if(p.bones.Head)p.bones.Head.rotateY(Math.sin(t*0.7)*0.1);
+      }else if(sp<0.35&&p.animState==="idle"){
+        if(p.bones.Head)p.bones.Head.rotateY(Math.sin(t*0.45)*0.34); // mira alrededor
+      }
+    }
+    if(p.tilt){p.tilt.rotation.x=leanX;p.tilt.rotation.z=p.leanZ;}
     p.group.position.y=p.baseY;
     return;
   }
   const flee=p.animState==="flee", chat=p.animState==="chat";
-  p.phase+=dt*(2.4+speed*1.5);
-  const amp=clamp(speed/4.5,0,1);
-  const s=Math.sin(p.phase)*amp*0.82;
-  p.legL.rotation.x=s;p.legR.rotation.x=-s;
-  p.kneeL.rotation.x=Math.max(0,-Math.cos(p.phase))*amp*1.05+amp*0.05;
-  p.kneeR.rotation.x=Math.max(0,Math.cos(p.phase))*amp*1.05+amp*0.05;
-  if(flee){ // brazos arriba agitando
+  const film=p.animState==="film", watch=p.animState==="watch";
+  const crouch=p.animState==="crouch";
+  p.phase+=dt*(2.4+sp*1.5);
+  const amp=clamp(sp/4.5,0,1);
+  const sw=Math.sin(p.phase)*amp*0.82;
+  p.legL.rotation.x=crouch?-1.15:sw;p.legR.rotation.x=crouch?-0.75:-sw;
+  p.kneeL.rotation.x=crouch?1.7:Math.max(0,-Math.cos(p.phase))*amp*1.05+amp*0.05;
+  p.kneeR.rotation.x=crouch?1.45:Math.max(0,Math.cos(p.phase))*amp*1.05+amp*0.05;
+  if(flee){
     p.armL.rotation.x=-2.7+Math.sin(p.phase*2.2)*0.5;
     p.armR.rotation.x=-2.7-Math.sin(p.phase*2.2)*0.5;
     p.armL.rotation.z=0.5;p.armR.rotation.z=-0.5;
     p.elL.rotation.x=-0.4;p.elR.rotation.x=-0.4;
-  }else if(chat){ // gestos de conversación
+  }else if(film){ // brazo levantado grabando con el móvil
+    p.armR.rotation.x=-1.45;p.armR.rotation.z=-0.12;p.elR.rotation.x=-0.25;
+    p.armL.rotation.x=-0.85;p.elL.rotation.x=-1.15;
+    p.head.rotation.x=-0.06;
+  }else if(chat){
     const g1=Math.sin(performance.now()/420+p.phase*7);
     p.armL.rotation.x=-0.55+g1*0.38;p.armR.rotation.x=-0.4-g1*0.3;
     p.armL.rotation.z=0.22;p.armR.rotation.z=-0.22;
@@ -2037,27 +2403,125 @@ function animatePerson(p,speed,dt){
     p.head.rotation.y=Math.sin(performance.now()/900+p.phase*5)*0.32;
     p.head.rotation.x=Math.sin(performance.now()/610+p.phase*3)*0.09;
   }else{
-    p.armL.rotation.x=-s*0.85;p.armR.rotation.x=s*0.85;
+    p.armL.rotation.x=-sw*0.85;p.armR.rotation.x=sw*0.85;
     p.armL.rotation.z=0.09+amp*0.05;p.armR.rotation.z=-0.09-amp*0.05;
     p.elL.rotation.x=-0.32-amp*0.62+Math.sin(p.phase)*amp*0.32;
     p.elR.rotation.x=-0.32-amp*0.62-Math.sin(p.phase)*amp*0.32;
-    p.head.rotation.y=amp<0.05?Math.sin(performance.now()/1700+p.phase*9)*0.4:0;
+    p.head.rotation.y=amp<0.05&&!watch?Math.sin(performance.now()/1700+p.phase*9)*0.4:0;
     p.head.rotation.x=amp*0.05;
   }
-  // cadera y hombros en contrarrotación, inclinación al correr, respiración
-  p.group.rotation.z=Math.sin(p.phase)*amp*0.045;
+  p.group.rotation.z=p.leanZ+Math.sin(p.phase)*amp*0.045;
   p.torso.rotation.y=Math.sin(p.phase)*amp*0.13;
-  p.torso.rotation.x=amp*0.13+(flee?0.2:0);
+  p.torso.rotation.x=(crouch?0.55:leanX)+(flee?0.2:0);
   const breathe=amp<0.05?1+Math.sin(performance.now()/640+p.phase*11)*0.018:1;
   p.torso.scale.set(1.18*breathe,1,0.72*breathe);
-  p.group.position.y=p.baseY+Math.abs(Math.cos(p.phase))*0.045*amp;
+  p.group.position.y=p.baseY+(crouch?-0.42:Math.abs(Math.cos(p.phase))*0.045*amp);
 }
 const player={
   pos:new THREE.Vector3(PLACES.spawn.x,0,PLACES.spawn.z),
   velY:0,heading:Math.PI*0.75,onGround:true,car:null,speed:0,
+  vel:{x:0,z:0},crouch:false,enterAnim:0,enterFrom:null,
   mesh:makePerson({skin:0xc98a5e,shirt:0x0fb5ba,pants:0x24304a,hair:0x1c1410,cap:0xff409f,shades:true,scale:1})
 };
 scene.add(player.mesh.group);
+/* ---------- DOBLE PROTAGONISTA (v0.3) ----------
+   Marco Vidal y Lola Ferrer, originales. Cada uno conserva su
+   posición, su coche cercano, su salud y su chaleco; el dinero
+   (S.money) es COMPARTIDO: son pareja y comparten la bolsa.
+   `player` es el proxy del activo; HEROES guarda el estado de
+   ambos y el no activo sigue en el mundo como NPC en su zona. */
+function heroLabel(text,color){
+  const tex=canvasTex(256,64,(g,w,h)=>{
+    g.fillStyle="rgba(10,6,24,.72)";g.beginPath();g.roundRect(28,8,200,48,14);g.fill();
+    g.strokeStyle=color;g.lineWidth=4;g.stroke();
+    g.fillStyle="#fff";g.font="900 30px 'Segoe UI',Arial";g.textAlign="center";
+    g.textBaseline="middle";g.fillText(text,w/2,h/2+1);
+  });
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthWrite:false}));
+  sp.scale.set(1.7,0.42,1);sp.position.y=2.25;sp.visible=false;
+  return sp;
+}
+const HEROES={
+  marco:{id:"marco",name:"Marco Vidal",short:"MARCO",color:"#19c8d8",
+    body:"medium",skin:"marco-vidal",height:1.8,health:100,armor:50,
+    pos:player.pos,heading:Math.PI*0.75,car:null,mesh:player.mesh,
+    home:{x:PLACES.spawn.x,z:PLACES.spawn.z},label:heroLabel("MARCO","#19c8d8")},
+  lola:{id:"lola",name:"Lola Ferrer",short:"LOLA",color:"#ff409f",
+    body:"feminine",skin:"lola-ferrer",height:1.7,health:100,armor:30,
+    pos:new THREE.Vector3(PLACES.restaurante.x-3,0,PLACES.restaurante.z+13),
+    heading:Math.PI,car:null,
+    mesh:makePerson({skin:0xf2c49b,shirt:0xd62478,pants:0x2a1c3a,hair:0x4a2c14,
+      longHair:true,shoes:0x19c8d8,scale:0.96}),
+    home:{x:PLACES.restaurante.x-3,z:PLACES.restaurante.z+13},
+    label:heroLabel("LOLA","#ff409f")}
+};
+scene.add(HEROES.lola.mesh.group);
+HEROES.lola.mesh.group.position.copy(HEROES.lola.pos);
+HEROES.lola.mesh.group.rotation.y=HEROES.lola.heading;
+function activeHero(){return HEROES[S.hero];}
+function otherHero(){return HEROES[S.hero==="marco"?"lola":"marco"];}
+function syncHeroFromPlayer(){
+  const h=activeHero();
+  h.pos=player.pos;h.heading=player.heading;h.car=player.car;
+  h.health=S.health;h.armor=S.armor;h.mesh=player.mesh;
+}
+let switchAnim=null; // {t,from:{x,z},to:{x,z},name}
+function switchHero(toId,opts){
+  opts=opts||{};
+  if(S.mode==="menu"||!HEROES[toId]||toId===S.hero)return false;
+  syncHeroFromPlayer();
+  const from=activeHero(),to=HEROES[toId];
+  // si el que dejas estaba en el interior, queda en la puerta de La Brasa
+  if(S.mode==="interior"){
+    from.pos.set(PLACES.restaurante.x,0,PLACES.restaurante.z+12.5);
+    from.heading=0;
+  }
+  from.mesh.group.position.copy(from.pos);
+  from.mesh.group.rotation.y=from.heading;
+  from.mesh.group.visible=!from.car||from.car.type==="moto";
+  if(to.label)to.label.visible=false;
+  S.hero=toId;
+  player.pos=to.pos;player.heading=to.heading;player.car=to.car;
+  player.mesh=to.mesh;player.speed=0;player.vel={x:0,z:0};player.velY=0;
+  player.crouch=false;player.onGround=true;
+  S.health=to.health;S.armor=to.armor;
+  S.mode=to.car?"car":"foot";
+  to.mesh.group.visible=!to.car||to.car.type==="moto";
+  to.mesh.group.position.copy(to.pos);
+  to.mesh.group.rotation.y=to.heading;
+  camYaw=to.heading;
+  if(!opts.instant){
+    switchAnim={t:0,from:{x:from.pos.x,z:from.pos.z},to:{x:to.pos.x,z:to.pos.z}};
+    const lbl=$("switchLabel");lbl.textContent=to.name;lbl.style.opacity=1;
+    setTimeout(()=>{lbl.style.opacity=0;},1250);
+    beep(520,0.14,"triangle",0.16);beep(780,0.18,"triangle",0.16,0.1);
+  }
+  if(opts.say)subtitle(opts.say[0],opts.say[1],4.6);
+  else if(!opts.instant)toast("Ahora eres "+to.name);
+  updateHUD();updateRadioTag();updateMissionBox();
+  return true;
+}
+function updateInactiveHero(dt){
+  const h=otherHero();
+  if(activeHero().label)activeHero().label.visible=false;
+  if(h.label&&h.label.parent!==h.mesh.group)h.mesh.group.add(h.label);
+  const d=dist2d(h.pos.x,h.pos.z,player.pos.x,player.pos.z);
+  if(h.label)h.label.visible=S.mode!=="menu"&&d<70&&!h.car;
+  if(h.car){h.mesh.group.visible=h.car.type==="moto";
+    if(h.car.type==="moto"){h.mesh.group.position.set(h.car.pos.x,0.42,h.car.pos.z);
+      h.mesh.group.rotation.y=h.car.heading;}
+    h.pos.copy(h.car.pos);return;}
+  h.mesh.group.visible=true;
+  h.mesh.group.position.copy(h.pos);
+  if(d<5&&S.mode!=="interior"){ // te mira y gesticula: es tu pareja, no un mueble
+    h.heading=angleLerp(h.heading,
+      Math.atan2(player.pos.x-h.pos.x,player.pos.z-h.pos.z),clamp(dt*5,0,1));
+    h.mesh.animState="chat";
+  }else h.mesh.animState="idle";
+  h.mesh.group.rotation.y=h.heading;
+  h.mesh.baseY=h.pos.y||0;
+  animatePerson(h.mesh,0,dt);
+}
 
 /* ============================================================
    PERSONAJES RIGGEADOS Kenney Animated (CC0, 45 huesos)
@@ -2120,8 +2584,16 @@ function makeRiggedPerson(bodyKey,skinName,height,tint){
   clone.traverse(o=>{
     if(o.isMesh||o.isSkinnedMesh){o.material=mat;o.castShadow=true;o.frustumCulled=false;}
   });
-  const group=new THREE.Group();group.add(clone);
+  const group=new THREE.Group();
+  const tilt=new THREE.Group();tilt.add(clone);group.add(tilt);
   addBlob(group,0.95,0.95,0.025);
+  const phone=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.17,0.02),
+    new THREE.MeshStandardMaterial({color:0x14181e,roughness:0.3,metalness:0.4,
+      emissive:0x9be7ff,emissiveIntensity:0.55}));
+  phone.position.set(0.28,1.48,0.48);phone.rotation.x=-0.25;phone.visible=false;
+  group.add(phone);
+  const bones={};
+  clone.traverse(o=>{if(o.isBone)bones[o.name]=o;});
   const mixer=new THREE.AnimationMixer(clone);
   const actions={};
   for(const clip of body.animations){
@@ -2129,7 +2601,7 @@ function makeRiggedPerson(bodyKey,skinName,height,tint){
     a.enabled=true;actions[clip.name.toLowerCase()]=a;
   }
   const dummyLimb=()=>({rotation:{x:0,y:0,z:0}});
-  const person={group,mixer,actions,current:null,phase:rand(0,6),baseY:0,animState:"idle",
+  const person={group,tilt,phone,bones,mixer,actions,current:null,phase:rand(0,6),baseY:0,animState:"idle",
     armL:dummyLimb(),armR:dummyLimb(),elL:dummyLimb(),elR:dummyLimb(),
     legL:dummyLimb(),legR:dummyLimb(),kneeL:dummyLimb(),kneeR:dummyLimb(),
     head:dummyLimb(),torso:{rotation:{x:0,y:0,z:0},scale:{set(){}}}};
@@ -2157,9 +2629,15 @@ function swapPersonMesh(holder,bodyKey,skinName,height,tint){
   return rigged;
 }
 function swapAllCharacters(){
-  // jugador: traje blanco criminal, muy Vice
-  player.mesh=swapPersonMesh(player.mesh,"medium","criminal-masculine",1.78);
-  player.mesh.group.visible=!player.car||player.car.type==="moto";
+  // protagonistas con skins propias v0.3 (Marco turquesa, Lola rosa)
+  for(const id of ["marco","lola"]){
+    const h=HEROES[id];
+    h.mesh=swapPersonMesh(h.mesh,h.body,h.skin,h.height);
+    h.mesh.group.position.copy(h.pos);
+    h.mesh.group.rotation.y=h.heading;
+    h.mesh.group.visible=!h.car||h.car.type==="moto";
+    if(id===S.hero)player.mesh=h.mesh;
+  }
   // peatones variados
   for(const ped of peds){
     const female=Math.random()<0.45;
@@ -2173,10 +2651,10 @@ function swapAllCharacters(){
   const newOfficer=swapPersonMesh(officer,"medium","human-masculine",1.8,0x7d9fd8);
   Object.assign(officer,newOfficer);
   officer.group.visible=officerState.active;
-  if(window.__lola){
-    const lola=swapPersonMesh(window.__lola,"feminine","survivorFemaleA",1.7);
-    lola.group.position.set(-3,INTERIOR.y,-INTERIOR.d/2+1.7);
-    window.__lola=lola;
+  if(window.__lola){ // Nora, la camarera de La Brasa (Lola ya es jugable)
+    const nora=swapPersonMesh(window.__lola,"feminine","human-feminine",1.68);
+    nora.group.position.set(-3,INTERIOR.y,-INTERIOR.d/2+1.7);
+    window.__lola=nora;
   }
   window.__charsReady=true;
 }
@@ -2195,9 +2673,9 @@ const CAR_TYPES={
 };
 const CAR_COLORS=[0xe23b3b,0x2a7fd8,0xf2f2f2,0x22262c,0xffd23f,0x19c8a8,0xff7a45,0x9b59d0,0xc0c8d0,0x2e9e5b];
 const glassMat=new THREE.MeshStandardMaterial({color:0x1a2e3e,roughness:0.08,
-  metalness:0.55,envMapIntensity:1.5,transparent:true,opacity:0.88,envMap:window.__envTex});
+  metalness:0.6,envMapIntensity:1.95,transparent:true,opacity:0.88,envMap:window.__envTex});
 const tyreMat=new THREE.MeshStandardMaterial({color:0x14161a,roughness:0.94,envMapIntensity:0.2});
-const chromeMat=new THREE.MeshStandardMaterial({color:0xd8e2ea,roughness:0.22,metalness:0.95,envMapIntensity:1.3,envMap:window.__envTex});
+const chromeMat=new THREE.MeshStandardMaterial({color:0xd8e2ea,roughness:0.16,metalness:0.95,envMapIntensity:1.7,envMap:window.__envTex});
 const darkTrimMat=new THREE.MeshStandardMaterial({color:0x1e2228,roughness:0.75,envMapIntensity:0.4});
 const wheelArchMat=new THREE.MeshBasicMaterial({color:0x0c0e11});
 const plateMats=[];
@@ -2272,7 +2750,7 @@ function plateTex(){
 function makeCarMesh(type,color){
   const t=CAR_TYPES[type],g=new THREE.Group();
   const paint=new THREE.MeshStandardMaterial({color,roughness:0.22,metalness:0.3,
-    envMapIntensity:1.55,envMap:window.__envTex});
+    envMapIntensity:1.85,envMap:window.__envTex});
   const wheels=[];
   const headMat=new THREE.MeshStandardMaterial({color:0xf4ecd2,roughness:0.2,
     emissive:0xffeeb8,emissiveIntensity:0.12,envMapIntensity:1});
@@ -2706,7 +3184,8 @@ function makePed(){
     shoes:pick([0xf4f6f8,0x22262c,0xff5d73,0x19c8d8])});
   mesh.baseY=0.16;scene.add(mesh.group);
   const ped={mesh,pos:new THREE.Vector3(),heading:rand(0,6.28),speed:rand(1.1,1.7),
-             state:"walk",timer:rand(2,7),down:0,home:null};
+             state:"walk",timer:rand(2,7),down:0,home:null,
+             temperament:((peds.length*37)%100)/100}; // <0.42 graba, <0.78 mira, resto huye
   respawnPed(ped,true);
   if(charLib.ready){
     const female=Math.random()<0.45;
@@ -2730,7 +3209,7 @@ function respawnPed(ped,anywhere){
       else{z=city.z+pick(offs)+8.6;x=city.x+rand(-city.r*0.7,city.r*0.7);}
     }
     const d=dist2d(x,z,player.pos.x,player.pos.z);
-    if(anywhere||(d>40&&d<210)){ped.pos.set(x,0,z);ped.down=0;ped.state="walk";
+    if(anywhere||(d>26&&d<150)){ped.pos.set(x,0,z);ped.down=0;ped.state="walk";
       ped.mesh.animState="walk";ped.mesh.group.rotation.x=0;return;}
   }
   ped.pos.set(city.x+14,0,city.z+14);
@@ -2748,7 +3227,7 @@ function updatePeds(dt){
       continue;
     }
     const dPlayer=dist2d(ped.pos.x,ped.pos.z,player.pos.x,player.pos.z);
-    if(dPlayer>300){respawnPed(ped,false);continue;}
+    if(dPlayer>175){respawnPed(ped,false);continue;} // streaming: peatones cerca del jugador
     ped.timer-=dt;
     // peligro: coche rápido cerca o policía persiguiendo
     let danger=null;
@@ -2756,9 +3235,21 @@ function updatePeds(dt){
       if(Math.abs(c.speed)>7&&dist2d(c.pos.x,c.pos.z,ped.pos.x,ped.pos.z)<8){danger=c;break;}
     }
     let speed=ped.speed;
+    // reacciones v0.3: con búsqueda policial o jaleo cerca, graban/miran/huyen
+    const policeNear=policeCars.some(c=>dist2d(c.pos.x,c.pos.z,ped.pos.x,ped.pos.z)<42);
+    const drama=(S.stars>=2||(policeNear&&S.stars>=1))&&dPlayer<62;
     if(danger){
       ped.heading=Math.atan2(ped.pos.x-danger.pos.x,ped.pos.z-danger.pos.z);
       speed=4.6; ped.state="flee"; ped.mesh.animState="flee";
+    }else if(drama&&dPlayer>7){
+      ped.heading=Math.atan2(player.pos.x-ped.pos.x,player.pos.z-ped.pos.z);
+      ped.state=ped.temperament<0.42?"film":ped.temperament<0.78?"watch":"flee";
+      ped.mesh.animState=ped.state;
+      if(ped.state==="flee"){
+        ped.heading=Math.atan2(ped.pos.x-player.pos.x,ped.pos.z-player.pos.z);
+        speed=4.4;
+      }
+      ped.timer=Math.max(ped.timer,1.2);
     }else if(ped.timer<=0){
       ped.timer=rand(3,9);
       const r=Math.random();
@@ -2779,10 +3270,10 @@ function updatePeds(dt){
         ped.heading=Math.round(ped.heading/(Math.PI/2))*(Math.PI/2)+(Math.random()<0.4?(Math.random()<.5?1:-1)*Math.PI/2:0);
       }
     }
-    if(ped.state==="chat"){
+    if(ped.state==="chat"||ped.state==="film"||ped.state==="watch"){
       ped.mesh.group.position.copy(ped.pos);
       ped.mesh.group.rotation.y=ped.heading;
-      ped.mesh.animState="chat";
+      ped.mesh.animState=ped.state;
       animatePerson(ped.mesh,0,dt);
     }else if(ped.state!=="idle"){
       if(ped.state!=="flee")ped.mesh.animState="walk";
@@ -2903,13 +3394,13 @@ function updatePolice(dt){
     const od=dist2d(officerState.pos.x,officerState.pos.z,player.pos.x,player.pos.z);
     const oh=Math.atan2(player.pos.x-officerState.pos.x,player.pos.z-officerState.pos.z);
     if(od>2.4){
-      officerState.pos.x+=Math.sin(oh)*4.4*dt;
-      officerState.pos.z+=Math.cos(oh)*4.4*dt;
-      officer.animState="walk";
+      officerState.pos.x+=Math.sin(oh)*5.7*dt;
+      officerState.pos.z+=Math.cos(oh)*5.7*dt;
+      officer.animState="run";
     }else officer.animState="chat"; // gesticula: «¡manos donde las vea!»
     officer.group.position.copy(officerState.pos);
     officer.group.rotation.y=oh;
-    animatePerson(officer,od>2.4?4.4:0,dt);
+    animatePerson(officer,od>2.4?5.7:0,dt);
   }else if(officerState.active){
     officerState.active=false;officer.group.visible=false;
   }
@@ -2925,7 +3416,7 @@ function busted(){
   S.money-=fine; S.stars=0; S.bustTimer=0;
   if(player.car)exitCar(true);
   player.pos.set(PLACES.comisaria.x,0,PLACES.comisaria.z+16);
-  player.health=Math.max(player.health,60);
+  S.health=Math.max(S.health,60);syncHeroFromPlayer();
   subtitle("Policía","Detenido. Multa de $"+fine+". La próxima no saldrás tan fácil.",4.5);
   jingle(false); updateHUD(); saveGame(true);
 }
@@ -2940,6 +3431,7 @@ function damagePlayer(n){
     S.money-=bill;S.health=100;S.armor=50;S.stars=0;
     if(player.car)exitCar(true);
     player.pos.set(PLACES.hospital.x,0,PLACES.hospital.z+17);
+    syncHeroFromPlayer();
     subtitle("Hospital Santa Clara","Te han curado. Factura: $"+bill+".",4);
     jingle(false);saveGame(true);
   }
@@ -2958,7 +3450,7 @@ let camYaw=Math.PI*0.78,camPitch=0.24,shake=0,camDist=null;
 addEventListener("keydown",e=>{
   if(e.repeat){keys[e.code]=true;return;}
   keys[e.code]=true;
-  if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault();
+  if(["Space","Tab","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault();
   handleKey(e.code);
 });
 addEventListener("keyup",e=>{keys[e.code]=false;});
@@ -2984,6 +3476,7 @@ function handleKey(code){
     togglePause();return;
   }
   if(S.paused||S.mapOpen||S.choiceOpen)return;
+  if(code==="Tab"){switchHero(otherHero().id);return;}
   if(code==="KeyF")toggleCar();
   if(code==="KeyE")interact();
   if(code==="KeyC"&&player.car){
@@ -3030,10 +3523,12 @@ function enterCar(car){
       subtitle("Vecina","¡Eh! ¡Ese coche no es tuyo!",2.6);
   }
   car.role="player"; car.owned=true;
-  car.doorTarget=1;setTimeout(()=>{car.doorTarget=0;},750);
-  player.enterAnim=0.38;
+  car.doorTarget=1;setTimeout(()=>{car.doorTarget=0;},820);
+  player.enterAnim=0.55;
+  player.enterFrom={x:player.pos.x,z:player.pos.z};
+  syncHeroFromPlayer();
   const ti=trafficCars.indexOf(car); if(ti>=0)trafficCars.splice(ti,1);
-  player.mesh.group.visible=car.type==="moto";
+  player.mesh.group.visible=true; // se ve entrando mientras la puerta está abierta
   if(car.type==="moto"&&player.mesh.mixer)setPersonAction(player.mesh,"crouch");
   camYaw=car.heading;
   updateRadioTag(); updateHUD();
@@ -3046,7 +3541,9 @@ function exitCar(forced){
   collideCircle(player.pos,0.45,0);
   car.speed=0; player.car=null; S.mode="foot";
   car.doorTarget=1;setTimeout(()=>{car.doorTarget=0;},850);
+  player.enterAnim=0.45;player.enterFrom={x:car.pos.x,z:car.pos.z};
   player.mesh.group.visible=true;
+  syncHeroFromPlayer();
   player.heading=car.heading;
   updateRadioTag(); updateHUD();
 }
@@ -3085,7 +3582,7 @@ function enterInterior(){
   S.mode="interior";
   player.pos.set(0,INTERIOR.y,INTERIOR.d/2-2.4);
   player.heading=Math.PI; camYaw=Math.PI;
-  subtitle("La Brasa","Huele a marisco a la plancha. Lola suele estar en la barra.",3.6);
+  subtitle("La Brasa",S.hero==="lola"?"Tu mesa de siempre, Lola. Nora ya te ha visto entrar.":"Huele a marisco a la plancha. Nora, la camarera, está en la barra.",3.6);
 }
 function exitInterior(){
   S.mode="foot";
@@ -3093,50 +3590,58 @@ function exitInterior(){
   player.heading=0; camYaw=0;
 }
 function updatePlayerFoot(dt){
-  const run=keys.ShiftLeft||keys.ShiftRight;
+  const run=(keys.ShiftLeft||keys.ShiftRight)&&!player.crouch;
+  player.crouch=!!(keys.KeyC||keys.ControlLeft||keys.ControlRight)&&S.mode!=="interior";
   let ix=0,iz=0;
   if(keys.KeyW)iz+=1;
   if(keys.KeyS)iz-=1;
   if(keys.KeyA)ix+=1;
   if(keys.KeyD)ix-=1;
   const moving=(ix!==0||iz!==0);
-  const speed=run?7.6:4.1;
-  player.speed=moving?speed:0;
+  const topSpeed=player.crouch?2.1:run?7.6:4.1;
+  let tx=0,tz=0;
   if(moving){
     const moveYaw=camYaw+Math.atan2(ix,iz);
     player.heading=angleLerp(player.heading,moveYaw,clamp(dt*13,0,1));
-    player.pos.x+=Math.sin(moveYaw)*speed*dt;
-    player.pos.z+=Math.cos(moveYaw)*speed*dt;
+    tx=Math.sin(moveYaw)*topSpeed;tz=Math.cos(moveYaw)*topSpeed;
   }
+  // aceleración/frenada suaves: la animación sigue la velocidad real
+  const accel=moving?20:26;
+  player.vel.x+=clamp(tx-player.vel.x,-accel*dt,accel*dt);
+  player.vel.z+=clamp(tz-player.vel.z,-accel*dt,accel*dt);
+  player.pos.x+=player.vel.x*dt;
+  player.pos.z+=player.vel.z*dt;
+  player.speed=Math.hypot(player.vel.x,player.vel.z);
   if(S.mode==="interior"){
     player.pos.x=clamp(player.pos.x,-INTERIOR.w/2+0.8,INTERIOR.w/2-0.8);
     player.pos.z=clamp(player.pos.z,-INTERIOR.d/2+0.8,INTERIOR.d/2-0.8);
-    // barra
     if(player.pos.z<-INTERIOR.d/2+3.6&&player.pos.x<3.4)player.pos.z=-INTERIOR.d/2+3.6;
     player.pos.y=INTERIOR.y;
   }else{
     const groundY=groundHeightAt(player.pos.x,player.pos.z,player.pos.y);
-    if(keys.Space&&player.onGround){player.velY=6.4;player.onGround=false;}
+    if(keys.Space&&player.onGround&&!player.crouch){player.velY=6.4;player.onGround=false;}
     player.velY-=19*dt;
     player.pos.y+=player.velY*dt;
     if(player.pos.y<=groundY){player.pos.y=groundY;player.velY=0;player.onGround=true;}
     else if(player.pos.y>groundY+0.05)player.onGround=false;
     collideCircle(player.pos,0.45,player.pos.y);
-    // agua: no se puede ir nadando (v0.1), la orilla frena
     player.pos.x=clamp(player.pos.x,-WORLD,WORLD);player.pos.z=clamp(player.pos.z,-980,980);
   }
   player.mesh.group.position.copy(player.pos);
   player.mesh.baseY=player.pos.y;
   if(player.enterAnim>0){player.enterAnim-=dt;
-    player.mesh.group.scale.y=1-Math.sin(clamp(player.enterAnim/0.38,0,1)*Math.PI)*0.24;
+    player.mesh.group.scale.y=1-Math.sin(clamp(player.enterAnim/0.45,0,1)*Math.PI)*0.2;
   }else player.mesh.group.scale.y=1;
   player.mesh.group.rotation.y=player.heading;
+  player.mesh.animState=player.crouch?"crouch":"idle";
   if(player.onGround||S.mode==="interior")animatePerson(player.mesh,player.speed,dt);
-  else if(player.mesh.mixer){setPersonAction(player.mesh,"jump");player.mesh.mixer.update(dt);}
+  else if(player.mesh.mixer){setPersonAction(player.mesh,"jump",0.12);
+    if(player.mesh.tilt)player.mesh.tilt.rotation.x=clamp(-player.velY*0.03,-0.25,0.3);
+    player.mesh.mixer.update(dt);}
   else{player.mesh.legL.rotation.x=0.5;player.mesh.legR.rotation.x=-0.35;
        player.mesh.armL.rotation.x=-2.4;player.mesh.armR.rotation.x=-2.4;}
-  // salud se regenera despacio
   if(S.health<100&&S.stars===0){S.health=clamp(S.health+dt*1.6,0,100);updateHUD();}
+  syncHeroFromPlayer();
 }
 function updateDriving(dt){
   const car=player.car,t=CAR_TYPES[car.type];
@@ -3191,6 +3696,18 @@ function updateDriving(dt){
   player.pos.copy(car.pos);
   player.heading=car.heading;
   syncCarMesh(car,dt);
+  syncHeroFromPlayer();
+  if(player.enterAnim>0&&car.type!=="moto"){
+    player.enterAnim-=dt;
+    const k=1-clamp(player.enterAnim/0.55,0,1),e=k*k*(3-2*k);
+    const fx=player.enterFrom?player.enterFrom.x:car.pos.x;
+    const fz=player.enterFrom?player.enterFrom.z:car.pos.z;
+    player.mesh.group.visible=true;
+    player.mesh.group.position.set(lerp(fx,car.pos.x,e),0,lerp(fz,car.pos.z,e));
+    player.mesh.group.rotation.y=car.heading;
+    player.mesh.group.scale.y=1-Math.sin(k*Math.PI)*0.22;
+    if(player.enterAnim<=0){player.mesh.group.visible=false;player.mesh.group.scale.y=1;}
+  }
   if(car.type==="moto"){
     player.mesh.group.position.set(car.pos.x,0.42,car.pos.z);
     player.mesh.group.rotation.y=car.heading;
@@ -3220,6 +3737,21 @@ function updateCamera(dt){
     const t=performance.now()/1000*0.045;
     camera.position.set(Math.sin(t)*125+25,58+Math.sin(t*0.7)*9,Math.cos(t)*125-5);
     camera.lookAt(35,4,-25);
+    return;
+  }
+  if(switchAnim){
+    switchAnim.t+=dt/1.15;
+    const t=clamp(switchAnim.t,0,1);
+    const fade=Math.sin(t*Math.PI);
+    $("switchFade").style.opacity=fade*0.85;
+    const mxp=lerp(switchAnim.from.x,switchAnim.to.x,t);
+    const mzp=lerp(switchAnim.from.z,switchAnim.to.z,t);
+    const dist2dHero=dist2d(switchAnim.from.x,switchAnim.from.z,switchAnim.to.x,switchAnim.to.z);
+    const hgt=8+fade*clamp(60+dist2dHero*0.55,70,330);
+    camera.position.set(mxp-Math.sin(camYaw)*hgt*0.32,hgt,mzp-Math.cos(camYaw)*hgt*0.32);
+    camera.lookAt(mxp,0,mzp);
+    if(t>=1){switchAnim=null;$("switchFade").style.opacity=0;
+      camera.position.set(player.pos.x-Math.sin(camYaw)*6,3.2,player.pos.z-Math.cos(camYaw)*6);}
     return;
   }
   const target=player.pos;
@@ -3258,52 +3790,67 @@ function updateCamera(dt){
    ============================================================ */
 let missionTimer=0,raceCheckpoints=null,choicePending=false;
 const MISSIONS=[
- {title:"Misión 1 · Madrid → Valencia",reward:500,steps:[
-   {text:"Ve a ver a Lola al restaurante La Brasa (Madrid)",x:PLACES.restaurante.x,z:PLACES.restaurante.z+11,r:4,
-    say:["Lola Ferrer","Marco, por fin. Un paquete para el puerto de Valencia. Sigue la ruta morada del GPS."]},
+ {title:"Misión 1 · Marco: Madrid → Valencia",hero:"marco",reward:500,steps:[
+   {text:"Marco: ve a La Brasa, Lola te espera con un encargo (Madrid)",x:PLACES.restaurante.x,z:PLACES.restaurante.z+11,r:4,
+    say:["Lola Ferrer","Marco, por fin. Un paquete para el puerto de Valencia. Tú conduces, yo muevo los hilos. Sigue la ruta morada."]},
    {text:"Consigue un coche y recoge el paquete en la puerta trasera",x:PLACES.restaurante.x+14,z:PLACES.restaurante.z+4,r:6,needCar:true,
     say:["Marco Vidal","Paquete recogido. Autovía a Valencia, allá voy."]},
    {text:"Entrega el paquete en el Puerto de Valencia",x:PLACES.puerto.x,z:PLACES.puerto.z+14,r:10,needCar:true,timer:300,
-    say:["Lola Ferrer","Perfecto, Marco. Ni un arañazo en 300 kilómetros. Te he ingresado 500."]}]},
- {title:"Misión 2 · El coche de Rocco",reward:800,steps:[
-   {text:"Roba el Falco GT rojo junto a la discoteca Neón (Madrid)",x:PLACES.discoteca.x-18,z:PLACES.discoteca.z,r:7,needCar:true,spawnTagged:true,
-    say:["Lola Ferrer","Rocco me debe dinero. Su Falco GT duerme junto al Neón… y la policía vigila."]},
+    say:["Lola Ferrer","Perfecto, Marco. Ni un arañazo. Te he ingresado 500 en nuestra bolsa común."]}]},
+ {title:"Misión 2 · Lola: el coche de Rocco",hero:"lola",reward:800,steps:[
+   {text:"Lola: roba el Falco GT rojo junto a la discoteca Neón (Madrid)",x:PLACES.discoteca.x-18,z:PLACES.discoteca.z,r:7,needCar:true,spawnTagged:true,
+    say:["Marco Vidal","Lola, ahora te toca a ti: Rocco te debe dinero y su Falco duerme junto al Neón. La policía vigila."]},
    {text:"Despista a la policía (pierde todas las estrellas)",escape:true,
-    say:["Marco Vidal","Limpio. Nadie me sigue."]},
+    say:["Lola Ferrer","Limpia. Nadie me sigue, Marco."]},
    {text:"Lleva el Falco al Taller Turbo Sur (Madrid)",x:PLACES.taller.x,z:PLACES.taller.z+8,r:9,needCar:true,
-    say:["Lola Ferrer","El taller lo dejará irreconocible. Buen trabajo."]}]},
- {title:"Misión 3 · Pintura y a Barcelona",reward:900,steps:[
-   {text:"En el taller, pulsa E en el coche para pintarlo (la misión cubre el gasto)",paint:true,
+    say:["Marco Vidal","El taller lo dejará irreconocible. Buen trabajo, Lola."]}]},
+ {title:"Misión 3 · Marco: pintura y a Barcelona",hero:"marco",reward:900,steps:[
+   {text:"Marco: en el taller, pulsa E en el coche para pintarlo (la misión cubre el gasto)",paint:true,
     say:["Marco Vidal","Nuevo color, nueva vida. Rumbo a Barcelona."]},
    {text:"Entrega el coche en Barcelona, junto a las torres",x:812,z:-548,r:12,needCar:true,timer:420,
-    say:["Lola Ferrer","Ni Rocco lo reconocería. Aquí tienes tus 900."]}]},
- {title:"Misión 4 · Paquetes por España",reward:1200,steps:[
-   {text:"Recoge el paquete del tejado en Madrid (sube por las cajas)",x:ROOF_SPOT.x,z:ROOF_SPOT.z,r:4.5,onRoof:true,
-    say:["Marco Vidal","Uno. Esto huele a café y a problemas."]},
+    say:["Lola Ferrer","Ni Rocco lo reconocería. Aquí tienes tus 900, a la bolsa común."]}]},
+ {title:"Misión 4 · Lola: paquetes por España",hero:"lola",reward:1200,steps:[
+   {text:"Lola: recoge el paquete del tejado en Madrid (sube por las cajas)",x:ROOF_SPOT.x,z:ROOF_SPOT.z,r:4.5,onRoof:true,
+    say:["Lola Ferrer","Uno. Esto huele a café y a problemas. Marco, vigila la calle."]},
    {text:"Recoge el paquete del muelle del Puerto de Valencia",x:PLACES.puerto.x+12,z:PLACES.puerto.z,r:6,
-    say:["Marco Vidal","Dos. Queda el de la gasolinera."]},
+    say:["Lola Ferrer","Dos. Queda el de la gasolinera."]},
    {text:"Recoge el paquete de la Gasolinera Sol (Valencia)",x:PLACES.gasolinera.x+8,z:PLACES.gasolinera.z-6,r:6,
-    say:["Lola Ferrer","Los tres paquetes a salvo. Eres el mejor mensajero de España."]}]},
- {title:"Misión 5 · Carrera Madrid–Valencia",reward:1500,steps:[
-   {text:"Ve a la salida de la autovía, a las afueras de Madrid",x:150,z:16,r:10,needCar:true,
-    say:["Lola Ferrer","Carrera ilegal Madrid–Valencia por la autovía. Gana y el premio es tuyo."]},
+    say:["Marco Vidal","Los tres paquetes a salvo. Eres la mejor mensajera de España, Lola."]}]},
+ {title:"Misión 5 · Marco: carrera Madrid–Valencia",hero:"marco",reward:1500,steps:[
+   {text:"Marco: ve a la salida de la autovía, a las afueras de Madrid",x:150,z:16,r:10,needCar:true,
+    say:["Lola Ferrer","Carrera ilegal Madrid–Valencia. Tú corres, yo cobro las apuestas. Gana."]},
    {text:"Pasa por todos los puntos de control hasta Valencia",race:true,timer:300,
     say:["Marco Vidal","¡Primero en Valencia! España tiene nuevo rey de la autovía."]}]},
- {title:"Misión 6 · El maletín de Bilbao",reward:0,steps:[
-   {text:"Recoge el maletín en el aeródromo de Bilbao",x:PLACES.aeropuerto.x+10,z:PLACES.aeropuerto.z+18,r:8,
-    say:["Lola Ferrer","Ese maletín vale más que todo el puerto, Marco. Tráemelo a Madrid. Solo a mí."]},
+ {title:"Misión 6 · Lola: el maletín de Bilbao",hero:"lola",reward:0,steps:[
+   {text:"Lola: recoge el maletín en el aeródromo de Bilbao",x:PLACES.aeropuerto.x+10,z:PLACES.aeropuerto.z+18,r:8,
+    say:["Marco Vidal","Ese maletín vale más que todo el puerto, Lola. Tráemelo a Madrid. Solo a mí."]},
    {text:"Decide qué hacer con el maletín",choice:true,
-    say:["Marco Vidal","Lola paga limpio en Madrid. Rocco paga más en Valencia… y la policía ya viene."]},
+    say:["Lola Ferrer","Marco paga limpio en Madrid. Rocco paga más en Valencia… y la policía ya viene."]},
    {text:"Entrega el maletín",deliver:true,
-    say:["Lola Ferrer","Fin del trato, Marco. España entera es tuya."]}]},
+    say:["Marco Vidal","Fin del trato, Lola. España entera es nuestra."]}]},
 ];
 let deliverTarget=null,deliverReward=0,deliverStars=0;
 function currentStep(){
   if(S.storyDone||S.mission>=MISSIONS.length)return null;
   return MISSIONS[S.mission].steps[S.step]||null;
 }
+let _suppressHeroForce=false;
 function startMissionStep(){
   const step=currentStep();
+  const suppressForce=_suppressHeroForce;_suppressHeroForce=false;
+  const missionHero=!S.storyDone&&MISSIONS[S.mission]?MISSIONS[S.mission].hero:null;
+  if(step&&S.step===0&&!suppressForce&&missionHero&&missionHero!==S.hero&&S.mode!=="menu"){ // solo al empezar la misión: luego puedes cambiar libre con Tab
+    const to=HEROES[missionHero],from=activeHero();
+    switchHero(missionHero,{say:[from.name,
+      missionHero==="lola"
+        ?"Lola, esta parte es tuya. Yo te cubro desde aquí."
+        :"Marco, te toca conducir. Yo muevo los hilos."]});
+  }
+  if(step&&step.choice){
+    $("choiceText").innerHTML="Marco te espera en La Brasa con <b style=\"color:#7dffb0\">$2.000</b> limpios.<br>"+
+      "Rocco paga <b style=\"color:#7dffb0\">$3.500</b> en el puerto… pero la policía ya huele el trato.";
+    $("btnChoiceLola").textContent="Entregar a Marco · $2.000";
+  }
   missionTimer=step&&step.timer?step.timer:0;
   raceCheckpoints=null;
   if(!step){beacon.visible=false;updateMissionBox();return;}
@@ -3352,7 +3899,7 @@ function completeStep(){
     S.mission++;S.step=0;
     if(S.mission>=MISSIONS.length){
       S.storyDone=true;
-      setTimeout(()=>subtitle("VICE STATE","Historia completada. España entera es tuya: conduce, explora y haz tu fortuna.",6),2500);
+      setTimeout(()=>subtitle("VICE STATE","Historia completada. España entera es vuestra, Marco y Lola: conducid, explorad y haced fortuna.",6),2500);
     }
   }else jingle(true);
   updateHUD(); saveGame(true);
@@ -3421,11 +3968,11 @@ function chooseEnding(rocco){
     deliverTarget={x:PLACES.puerto.x,z:PLACES.puerto.z+14};
     deliverReward=3500;deliverStars=3;
     addStars(3,"¡El maletín de Rocco está en movimiento!");
-    subtitle("Rocco","Puerto de Valencia, Marco. Y no traigas a la policía… aunque ya viene.",4.5);
+    subtitle("Rocco","Puerto de Valencia, Lola. Y no traigas a la policía… aunque ya viene.",4.5);
   }else{
     deliverTarget={x:PLACES.restaurante.x,z:PLACES.restaurante.z+11};
     deliverReward=2000;deliverStars=0;
-    subtitle("Lola Ferrer","Sabía que harías lo correcto. Te espero en La Brasa, Madrid.",4.5);
+    subtitle("Marco Vidal","Sabía que harías lo correcto, Lola. Te espero en La Brasa, Madrid.",4.5);
   }
   completeStep();
 }
@@ -3456,6 +4003,10 @@ function showPrompt(text){
 }
 function updateHUD(){
   $("money").textContent="$"+S.money.toLocaleString("es-ES");
+  const hn=$("heroName");if(hn)hn.textContent=activeHero().name;
+  const bm=$("btnMarco"),bl=$("btnLola");
+  if(bm)bm.classList.toggle("active",S.hero==="marco");
+  if(bl)bl.classList.toggle("active",S.hero==="lola");
   $("healthBar").style.width=S.health+"%";
   const ab=$("armorBar");if(ab)ab.style.width=S.armor+"%";
   let stars="";
@@ -3524,6 +4075,11 @@ function drawBlip(g,x,y,kind){
     g.fillStyle=phase?"#ff2a3c":"#2a6bff";
     g.beginPath();g.arc(0,0,5.6,0,7);g.fill();g.stroke();
     g.fillStyle="#fff";g.beginPath();g.arc(0,0,2,0,7);g.fill();
+  }else if(kind==="marco"||kind==="lola"){
+    g.fillStyle=kind==="marco"?"#19c8d8":"#ff409f";
+    g.beginPath();g.arc(0,0,7,0,7);g.fill();g.stroke();
+    g.fillStyle="#fff";g.font="900 9px Arial";g.textAlign="center";
+    g.fillText(kind==="marco"?"M":"L",0,3.2);
   }else if(kind==="ciudad"){
     g.fillStyle="rgba(255,255,255,.9)";g.beginPath();g.arc(0,0,3.4,0,7);g.fill();g.stroke();
   }
@@ -3598,6 +4154,7 @@ function drawMinimap(){
   blip(PLACES.gasolinera.x,PLACES.gasolinera.z,"gasolinera");
   blip(PLACES.restaurante.x,PLACES.restaurante.z,"restaurante");
   for(const c of policeCars)blip(c.pos.x,c.pos.z,"policia");
+  blip(otherHero().pos.x,otherHero().pos.z,otherHero().id);
   if(beacon.visible)blip(beacon.position.x,beacon.position.z,"objetivo");
   // jugador: flecha blanca con borde
   const heading=player.car?player.car.heading:player.heading;
@@ -3646,6 +4203,7 @@ function drawBigMap(){
   drawBlip(g,X(PLACES.gasolinera.x),Y(PLACES.gasolinera.z),"gasolinera");
   drawBlip(g,X(PLACES.restaurante.x),Y(PLACES.restaurante.z),"restaurante");
   for(const c of policeCars)drawBlip(g,X(c.pos.x),Y(c.pos.z),"policia");
+  drawBlip(g,X(otherHero().pos.x),Y(otherHero().pos.z),otherHero().id);
   if(beacon.visible)drawBlip(g,X(beacon.position.x),Y(beacon.position.z),"objetivo");
   // jugador
   const heading=player.car?player.car.heading:player.heading;
@@ -3758,8 +4316,8 @@ function updateDayNight(dt){
   renderer.toneMappingExposure=lerp(1.22,1.08,night);
   updateHeadlight(night);
   updateTrafficLights(performance.now());
-  scene.fog.near=q().draw*0.55;
-  scene.fog.far=q().draw*1.18*(1-S.rainAmt*0.3);
+  scene.fog.near=q().draw*0.48;
+  scene.fog.far=q().draw*1.3*(1-S.rainAmt*0.32);
   return night;
 }
 function updateWeather(dt){
@@ -3904,33 +4462,68 @@ $("btnToMenu").addEventListener("click",()=>{
 $("btnRestartStory").addEventListener("click",()=>{
   S.mission=0;S.step=0;S.storyDone=false;deliverTarget=null;deliverReward=0;deliverStars=0;
   togglePause(false);startMissionStep();
-  subtitle("Lola Ferrer","¿Otra vez desde el principio, Marco? Me gusta.",3.6);
+  subtitle("Lola Ferrer","¿Otra vez desde el principio? Me gusta. Empiezas tú, Marco.",3.6);
   saveGame(true);
 });
 function refreshContinue(){
   $("btnContinue").disabled=!loadSave();
 }
+function resetHeroes(){
+  for(const id of ["marco","lola"]){
+    const h=HEROES[id];
+    if(h.car){removeCar(h.car);h.car=null;}
+    h.pos.set(h.home.x,0,h.home.z);
+    h.heading=id==="marco"?Math.PI*0.75:Math.PI;
+    h.health=100;h.armor=id==="marco"?50:30;
+    h.mesh.group.position.copy(h.pos);
+    h.mesh.group.rotation.y=h.heading;
+    h.mesh.group.visible=true;
+  }
+}
+function applyHeroSave(id,data){
+  const h=HEROES[id];if(!data)return;
+  h.pos.set(data.x,0,data.z);
+  h.heading=data.heading!==undefined?data.heading:h.heading;
+  h.health=data.health!==undefined?data.health:100;
+  h.armor=data.armor!==undefined?data.armor:h.armor;
+  if(data.car){
+    const car=spawnCar(data.car.type,data.car.x,data.car.z,data.car.heading,
+      data.car.color,{role:"parked",owned:true});
+    car.health=data.car.health;
+    if(data.inCar){h.car=car;car.role="player";}
+  }
+  h.mesh.group.position.copy(h.pos);
+  h.mesh.group.rotation.y=h.heading;
+  h.mesh.group.visible=!h.car||h.car.type==="moto";
+}
 function beginPlay(fromSave){
   audioInit();
   const save=fromSave?loadSave():null;
+  resetHeroes();
   if(save){
-    S.money=save.money;S.health=save.health;S.armor=save.armor??50;S.mission=save.mission;S.step=save.step;
+    S.money=save.money;S.mission=save.mission;S.step=save.step;
     S.storyDone=save.storyDone;S.timeH=save.timeH;S.playTime=save.playTime||0;
     if(save.settings)Object.assign(S.settings,save.settings);
-    player.pos.set(save.pos.x,0,save.pos.z);
-    S.mode="foot";player.car=null;player.mesh.group.visible=true;
-    if(save.car){
-      const car=spawnCar(save.car.type,save.car.x,save.car.z,save.car.heading,save.car.color,{role:"parked",owned:true});
-      car.health=save.car.health;
+    if(save.heroes){ // guardado v0.3: ambos protagonistas
+      applyHeroSave("marco",save.heroes.marco);
+      applyHeroSave("lola",save.heroes.lola);
+      S.hero=save.active==="lola"?"lola":"marco";
+    }else{ // guardado v0.2: solo Marco, Lola empieza en La Brasa
+      applyHeroSave("marco",{x:save.pos.x,z:save.pos.z,health:save.health,
+        armor:save.armor??50,car:save.car,inCar:false});
+      S.hero="marco";
     }
   }else{
-    S.money=250;S.health=100;S.armor=50;S.mission=0;S.step=0;S.storyDone=false;
-    S.timeH=18.65;S.playTime=0;S.stars=0;
-    player.pos.set(PLACES.spawn.x,0,PLACES.spawn.z);
-    player.heading=Math.PI*0.75;S.mode="foot";player.car=null;
-    player.mesh.group.visible=true;
-    subtitle("Marco Vidal","Madrid, atardecer. Lola me espera en La Brasa… a ver qué quiere esta vez.",5);
+    S.money=250;S.mission=0;S.step=0;S.storyDone=false;
+    S.timeH=18.65;S.playTime=0;S.stars=0;S.hero="marco";
+    subtitle("Marco Vidal","Madrid, atardecer. Lola me espera junto a La Brasa… Tab para cambiar entre nosotros.",5);
   }
+  const h=activeHero();
+  player.pos=h.pos;player.heading=h.heading;player.car=h.car;player.mesh=h.mesh;
+  player.speed=0;player.vel={x:0,z:0};player.velY=0;player.crouch=false;
+  S.health=h.health;S.armor=h.armor;
+  S.mode=h.car?"car":"foot";
+  h.mesh.group.visible=!h.car||h.car.type==="moto";
   S.paused=false;S.mapOpen=false;
   showMenu(null);
   $("hud").classList.remove("hidden");
@@ -3939,8 +4532,11 @@ function beginPlay(fromSave){
   $("fps").classList.toggle("hidden",!S.showFps);
   camYaw=player.heading;
   camera.position.set(player.pos.x-Math.sin(camYaw)*6,3,player.pos.z-Math.cos(camYaw)*6);
+  if(save)_suppressHeroForce=true;
   startMissionStep();updateHUD();updateRadioTag();
 }
+$("btnMarco").addEventListener("click",()=>switchHero("marco"));
+$("btnLola").addEventListener("click",()=>switchHero("lola"));
 $("btnNew").addEventListener("click",()=>beginPlay(false));
 $("btnContinue").addEventListener("click",()=>beginPlay(true));
 
@@ -3987,6 +4583,7 @@ function frame(){
     if(player.car)updateDriving(dt); else updatePlayerFoot(dt);
     updateTraffic(dt);
     updatePeds(dt);
+    updateInactiveHero(dt);
     updatePolice(dt);
     updateMission(dt);
     contextualPrompt();
@@ -4014,6 +4611,8 @@ function frame(){
   }else if(S.mode==="menu"){
     updateTraffic(dt*0.6);
     updatePeds(dt*0.6);
+    updateInactiveHero(dt*0.6);
+    animatePerson(player.mesh,0,dt*0.6);
   }
   if(!player.car&&AU.ctx)AU.engGain.gain.value*=0.85;
   updateDayNight(playing||S.mode==="menu"?dt:0);
@@ -4039,6 +4638,12 @@ function frame(){
   oceanNorm.offset.x+=dt*0.008;oceanNorm.offset.y+=dt*0.013;
   foam.position.x=905+Math.sin(now/1400)*1.6;
   foamMat.opacity=0.24+Math.sin(now/1400+1)*0.13;
+  if(window.__foamStrips)for(const f of window.__foamStrips){
+    const k=Math.sin(now/1500+f.phase);
+    f.mesh.position.x=f.baseX+Math.cos(f.ry)*k*1.5;
+    f.mesh.position.z=f.baseZ-Math.sin(f.ry)*k*1.5;
+    f.mesh.material.opacity=0.26+0.2*(0.5+0.5*Math.sin(now/1500+f.phase+1.2));
+  }
   for(const c of clouds){c.position.x+=dt*1.6;if(c.position.x>460)c.position.x=-460;}
   perfStats.updateMs=perfStats.updateMs*0.85+(performance.now()-updateT0)*0.15;
   renderFrame();
@@ -4076,11 +4681,23 @@ window.__VICE__={
     buildings:buildingData.length,cars:cars.length,
     objective:beacon.visible?{x:beacon.position.x,z:beacon.position.z}:null,choiceOpen:S.choiceOpen,
     quality:S.settings.quality,patata:S.settings.patata,fsr:S.settings.fsr,fsrScale:fsrScale(),renderW,renderH,canvasW,canvasH,playTime:Math.round(S.playTime*10)/10,
+    hero:S.hero,heroName:activeHero().name,crouch:!!player.crouch,switching:!!switchAnim,
+    anim:player.mesh.current||player.mesh.animState||"idle",
+    heroes:{marco:{x:Math.round(HEROES.marco.pos.x*10)/10,z:Math.round(HEROES.marco.pos.z*10)/10,
+        health:Math.round(HEROES.marco.health),armor:Math.round(HEROES.marco.armor),
+        inCar:!!HEROES.marco.car,carType:HEROES.marco.car?HEROES.marco.car.type:null},
+      lola:{x:Math.round(HEROES.lola.pos.x*10)/10,z:Math.round(HEROES.lola.pos.z*10)/10,
+        health:Math.round(HEROES.lola.health),armor:Math.round(HEROES.lola.armor),
+        inCar:!!HEROES.lola.car,carType:HEROES.lola.car?HEROES.lola.car.type:null}},
+    pedStates:peds.reduce((a,pd)=>(a[pd.state]=(a[pd.state]||0)+1,a),{}),
+    officerActive:officerState.active,
+    missionHero:MISSIONS[S.mission]?MISSIONS[S.mission].hero:null,
     drawCalls:perfStats.drawCalls,triangles:perfStats.triangles,
     frameMs:Math.round(perfStats.frameMs),updateMs:Math.round(perfStats.updateMs*10)/10,
     renderMs:Math.round(perfStats.renderMs),frames:perfStats.frames,charsReady:!!window.__charsReady,gpu:window.__gpu||"",zone:currentZone,gpsPoints:currentGpsRoute().length,armor:Math.round(S.armor)}),
   start:(fromSave)=>beginPlay(!!fromSave),
-  teleport:(x,z)=>{player.pos.set(x,0,z);if(player.car){player.car.pos.set(x,0,z);player.car.speed=0;}
+  teleport:(x,z)=>{switchAnim=null;$("switchFade").style.opacity=0;player.pos.set(x,0,z);if(player.car){player.car.pos.set(x,0,z);player.car.speed=0;}
+    syncHeroFromPlayer();
     camera.position.set(x-Math.sin(camYaw)*7,3.4,z-Math.cos(camYaw)*7);},
   setCam:(yaw,pitch,dist)=>{camYaw=yaw;camPitch=pitch;camDist=dist||null;},
   setCamera:(x,y,z)=>{camera.position.set(x,y,z);camera.lookAt(player.pos.x,1.25,player.pos.z);},
@@ -4110,5 +4727,10 @@ window.__VICE__={
   setFsr:(mode)=>{S.settings.fsr=mode;syncSettingsUI();applyQuality();
     return {fsr:S.settings.fsr,renderW,renderH,canvasW,canvasH};},
   interact:()=>interact(),
+  switchHero:(id)=>switchHero(id||otherHero().id),
+  setHeroVitals:(id,health,armor)=>{const h=HEROES[id];if(!h)return;
+    h.health=health;h.armor=armor;
+    if(id===S.hero){S.health=health;S.armor=armor;updateHUD();}},
+  damage:(n)=>damagePlayer(n),
   giveMoney:(n)=>{S.money+=n;updateHUD();}
 };
