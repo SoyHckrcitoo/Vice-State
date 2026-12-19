@@ -1,0 +1,110 @@
+name: Release y web VICE STATE
+on:
+  push:
+    paths:
+      - ".github/release-v0.2"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: vice-state-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Construir HTML offline
+        shell: pwsh
+        run: |
+          node build.mjs
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          Copy-Item dist/VICE-STATE-JUGAR.html release-assets/
+          git archive --format=zip -o release-assets/VICE-STATE-fuente-v0.2.zip HEAD
+      - name: Construir exe portable
+        shell: pwsh
+        run: |
+          if (Test-Path electron/build/icon.ico.b64) {
+            [IO.File]::WriteAllBytes("electron/build/icon.ico", [Convert]::FromBase64String((Get-Content electron/build/icon.ico.b64 -Raw)))
+            [IO.File]::WriteAllBytes("electron/build/icon.png", [Convert]::FromBase64String((Get-Content electron/build/icon.png.b64 -Raw)))
+          }
+          Push-Location electron
+          npm install --no-audit --no-fund
+          npm run build:win
+          Pop-Location
+          Copy-Item electron/dist/VICE-STATE.exe release-assets/
+      - name: Publicar release v0.2
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = @(
+            "release-assets/VICE-STATE.exe",
+            "release-assets/VICE-STATE-JUGAR.html",
+            "release-assets/VICE-STATE-fuente-v0.2.zip"
+          )
+          gh release view v0.2 *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload v0.2 @assets --clobber
+            gh release edit v0.2 --title "VICE STATE v0.2 — España entera en miniatura" --notes-file .github/release-notes-v0.2.md
+          } else {
+            gh release create v0.2 @assets --title "VICE STATE v0.2 — España entera en miniatura" --notes-file .github/release-notes-v0.2.md
+          }
+  pages:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4
+  # Linux y Mac: se construyen tras crear la release y se suben a ella.
+  # Los binarios v0.2 ya compilados a mano se pueden subir directamente a la
+  # release; este job los regenera en CI si se dispara el workflow.
+  release-linux-mac:
+    needs: release
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            script: build:linux
+            assets: "electron/dist/VICE-STATE-Linux.AppImage electron/dist/VICE-STATE-Linux.tar.gz"
+          - os: macos-latest
+            script: build:mac
+            assets: "electron/dist/VICE-STATE-Mac-x64.zip electron/dist/VICE-STATE-Mac-arm64.zip"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Construir HTML offline y app
+        shell: bash
+        run: |
+          node build.mjs
+          mkdir -p electron/game
+          cp dist/VICE-STATE-JUGAR.html electron/game/index.html
+          if [ -f electron/build/icon.png.b64 ]; then
+            base64 -d electron/build/icon.png.b64 > electron/build/icon.png
+          fi
+          cd electron
+          npm install --no-audit --no-fund
+          npm run ${{ matrix.script }}
+      - name: Subir a la release v0.2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.2 ${{ matrix.assets }} --clobber
