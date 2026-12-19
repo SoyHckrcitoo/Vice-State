@@ -68,3 +68,64 @@ JPEG calidad 80) en `src/textures.js` como data URIs base64 para funcionar offli
 - map: `grass_map.jpg` — 1024×1024, 1195394 bytes — https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_diff_1k.jpg
 - normal: `grass_normal.jpg` — 1024×1024, 1466049 bytes — https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_nor_gl_1k.jpg
 - rough: `grass_rough.jpg` — 1024×1024, 511385 bytes — https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_rough_1k.jpg
+
+## v0.4 — Personajes Microsoft Rocketbox (MIT)
+
+Personas realistas de **Microsoft Rocketbox** (https://github.com/microsoft/Microsoft-Rocketbox),
+licencia **MIT**, Copyright (c) 2020 Microsoft. MIT permite uso comercial,
+modificación y redistribución en repo público conservando el aviso de
+copyright y la licencia (texto íntegro en
+`characters-raw/v04-candidates/LICENSE-Microsoft-Rocketbox-MIT.md`).
+Conversión GLB de https://github.com/ch-bas/rocketbox-threejs (release
+v0.1.5, pipeline MIT). Procesados en `characters-raw/rocketbox-v04/`:
+sin morph targets faciales, texturas JPEG, compresión meshopt.
+
+| En el juego | Modelo Rocketbox | Uso |
+|---|---|---|
+| Marco Vidal | Male_Adult_04 (mid, 1024px) | protagonista |
+| Lola Ferrer | Female_Party_01 (mid, 1024px) | protagonista |
+| Peatones | Male_Adult_01/11, Construction_Male_02, Female_Adult_01/10, Business_Female_01 (low, 512px) | calle, con tinte de ropa |
+| Policía | Police_Male_01 (low) | agente a pie |
+| Seguridad / peatón | Security_Male_01 (low) | calle |
+| Animaciones | rocketbox-anims-male/female: idle, walk, talk, phone_text | todos (correr y agacharse son procedurales) |
+
+Decoder meshopt: **meshoptimizer** de Arseny Kapoulkine, licencia MIT
+(`src/vendor/MeshoptDecoder.js`, aviso en
+`src/vendor/LICENSE-meshoptimizer.md`).
+
+Descartados para personajes: Sketchfab (descarga exige cuenta; no se creó
+ninguna), Mixamo/Xbot/Michelle (no permiten redistribuir modelos),
+Ready Player Me (CC BY-NC-SA y servicio cerrado), Quaternius (su licencia
+actual QAL prohíbe redistribuir los archivos en un repo público).
+
+## v0.4 — Coches genéricos Comrade1280 (CC BY 4.0)
+
+**"Generic passenger car pack" by Comrade1280
+(https://sketchfab.com/comrade1280) is licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).**
+Fuente: https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
+— diseños genéricos compuestos, sin similitud con coches reales ni logos.
+Descargado del espejo público https://github.com/TUM-VT/Sumonity-PassengerCars
+(la descarga en Sketchfab exige cuenta; no se creó ninguna), con su
+`LICENSE.txt` de atribución CC BY en `assets-raw/v04-cars/comrade1280/`.
+
+Cambios realizados (CC BY pide indicarlos): conversión FBX→GLB, texturas
+de carrocería desaturadas para recolorear la pintura en el juego,
+texturas reducidas a 1024/512 JPEG, compresión meshopt, escala/orientación
+normalizadas, y **marcas y nombres inventados de VICE STATE** como
+distintivos (Velmara Falco GT, Nortea Meseta 300/Alba/Familiar, Korda
+Brisa 4x4/Campo, Perea CargaMax, Solmoto Mareta 125). Patrulla y taxi son
+liveries propias sobre el familiar/berlina. El offroad del pack se descartó
+por silueta reconocible tipo Jeep.
+
+| Modelo del pack | En el juego |
+|---|---|
+| coupe | Velmara Falco GT (deportivo) |
+| sedan | Nortea Meseta 300 (berlina) y Meseta Taxi |
+| hatchback | Nortea Alba (compacto) |
+| wagon | Nortea Meseta Familiar y Meseta Patrulla |
+| suv | Korda Brisa 4x4 |
+| pickup | Korda Campo |
+| multivan | Perea CargaMax (furgoneta) |
+
+La moto (Solmoto Mareta 125) sigue siendo procedural original.

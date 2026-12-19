@@ -1,4 +1,4 @@
-# VICE STATE v0.3 — España entera en miniatura, con Marco y Lola
+# VICE STATE v0.4 — España entera en miniatura, personas y coches realistas
 
 Mundo abierto original de **SoyHckrcitoo** con **doble protagonista**:
 **Marco Vidal** y **Lola Ferrer**, pareja criminal propia. Pulsa **Tab** (o los
@@ -37,7 +37,7 @@ zona al entrar («MADRID», «BARCELONA»…).
   sin admin. Al no estar firmado, SmartScreen puede avisar la primera vez:
   «Más información → Ejecutar de todas formas».
 - **Navegador / cualquier sistema:** `VICE-STATE-JUGAR.html`, un solo archivo
-  **offline** (~7 MB). No necesita internet.
+  **offline** (~16 MB). No necesita internet.
 
 Autoguardado + guardado en pausa. «Continuar» restaura dinero, salud,
 armadura, misión, posición, coche y configuración.
@@ -62,7 +62,25 @@ armadura, misión, posición, coche y configuración.
 | F3 | Mostrar FPS |
 | F11 | Pantalla completa (app de Windows) |
 
-## Qué hay en v0.3
+## Qué hay en v0.4
+
+- **Personas realistas de verdad**: Marco, Lola, peatones y policía son
+  avatares **Microsoft Rocketbox** (MIT) con proporciones humanas reales,
+  ropa de calle/uniforme y texturas fotográficas, animados con clips
+  idle/walk/talk/phone (correr y agacharse son procedurales sobre el rig).
+  Se acabó el aspecto «juego de PS1» de los muñecos estilizados.
+- **Coches realistas de diseño ficticio compuesto** (enfoque GTA): modelos
+  genéricos de Comrade1280 (CC BY 4.0, atribución en
+  `LICENCIAS-ASSETS.md`) con **marcas y nombres inventados nuestros**
+  visibles en el morro y la trasera: **Velmara Falco GT**, **Nortea Meseta
+  300 / Alba / Familiar**, **Korda Brisa 4x4 / Campo**, **Perea CargaMax**
+  y la moto procedural **Solmoto Mareta 125**. Ningún coche ni logo real.
+  Patrulla y taxi con livery propia, ruedas que giran y dirigen, faros y
+  pilotos emisivos de noche/freno. Sin puerta articulada en los modelos.
+- **Entorno**: fachadas a 1024, cielo con nubes procedurales y entorno de
+  reflejos 1024 para pintura y cristales. FSR y PC PATATA como siempre.
+
+## Qué había en v0.3
 
 - **Doble protagonista jugable**: Marco (chaqueta turquesa, cuerpo medium) y
   Lola (top rosa, cuerpo feminine), con skins propias recoloreadas desde
@@ -140,14 +158,18 @@ Baja + FSR Rendimiento para no arrastrarse; puedes subirlo en Configuración.
 ## Licencias
 
 - Texturas: Poly Haven, **CC0** — detalle en `LICENCIAS-ASSETS.md`.
-- Personajes: Kenney Animated Characters + skins Survivors/Retro, **CC0** —
-  detalle en `characters-raw/LICENCIAS-PERSONAJES.md`.
-- Motor: Three.js r170 + GLTFLoader/SkeletonUtils, **MIT**.
-- El resto (ciudades, coches, historia, audio) se genera por código y es
+- Personajes v0.4: Microsoft Rocketbox, **MIT** (Copyright (c) 2020
+  Microsoft) — detalle en `LICENCIAS-ASSETS.md`.
+- Coches v0.4: "Generic passenger car pack" by Comrade1280, **CC BY 4.0**,
+  con marcas inventadas de VICE STATE — atribución y cambios en
+  `LICENCIAS-ASSETS.md`.
+- Motor: Three.js r170 + GLTFLoader/SkeletonUtils + meshopt decoder, **MIT**.
+- El resto (ciudades, historia, audio, moto) se genera por código y es
   original de SoyHckrcitoo. Sin marcas reales ni modelos de GTA.
-- Quaternius se probó pero su descarga estaba bloqueada por cuota de Drive;
+- Sketchfab se revisó pero su descarga exige cuenta (no se creó ninguna);
   Mixamo/Xbot se descartaron porque su licencia no permite redistribuir los
-  modelos. Por eso los personajes son Kenney CC0.
+  modelos, y Quaternius porque su licencia actual prohíbe redistribuir los
+  archivos en un repo público.
 
 ## Compilar
 
@@ -160,7 +182,7 @@ npm install
 npm run build:win       # genera dist/VICE-STATE.exe portable
 ```
 
-Verificación headless (Electron + Xvfb): `test-v03.cjs` (doble protagonista, animaciones, misiones alternas, peatones, guardado de ambos, FSR/Patata, capturas e historia completa) y `test-v02.cjs` (carga, caminar,
+Verificación headless (Electron + Xvfb): `test-v04.cjs` (personajes y coches modelo, doble protagonista, misiones, FSR/Patata, capturas e historia completa), `test-v03.cjs` (doble protagonista, animaciones, misiones alternas, peatones, guardado de ambos, FSR/Patata, capturas e historia completa) y `test-v02.cjs` (carga, caminar,
 conducir, misión 1, policía, lluvia, interior, mapa, taller, guardado,
 calidades, FSR, Barcelona/GPS e historia completa) y `shots-v02.cjs` para
 capturas. En la VM de desarrollo el render es SwiftShader por CPU (1–2 FPS):
@@ -169,8 +191,9 @@ eso **no** representa una GPU real.
 ## Límites honestos
 
 Esto **no es GTA VI ni un AAA fotorrealista**: es lo más cerca que un
-navegador, assets gratuitos CC0 y código procedural pueden llegar. Los
-personajes son estilizados tipo Fortnite suave, las ciudades lejanas son
+navegador, assets gratuitos con licencia libre y código procedural pueden
+llegar. Las personas y los coches ya tienen proporciones y texturas
+realistas (nivel PS3/PS4 indie, no AAA moderno), las ciudades lejanas son
 distritos compactos (no réplicas calle a calle), el campo entre ciudades es
 sencillo y solo hay un interior. Falta: armas/combate, nadar, barcos/aviones
 pilotables, más interiores y misiones, voces. El cambio de personaje es

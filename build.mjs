@@ -1,6 +1,6 @@
 // Construye VICE-STATE-JUGAR.html: un solo archivo offline.
 // Incrusta Three.js r170 (MIT), GLTFLoader/SkeletonUtils (MIT),
-// texturas PBR CC0, personajes Kenney CC0 y el juego (src/game.js).
+// texturas PBR CC0, personajes Rocketbox MIT y el juego (src/game.js).
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ const template = readFileSync(join(root, "src/template.html"), "utf8");
 const game = readFileSync(join(root, "src/game.js"), "utf8");
 const textures = readFileSync(join(root, "src/textures.js"), "utf8");
 const characters = readFileSync(join(root, "src/characters.js"), "utf8");
+const cars = readFileSync(join(root, "src/cars.js"), "utf8");
 const threePath = existsSync(join(root, "src/vendor/three.module.js"))
   ? join(root, "src/vendor/three.module.js")
   : join(root, "../umbra-drive/three.module.js");
@@ -52,7 +53,8 @@ const bufferUtils = bundleModule("BufferGeometryUtils.js");
 const skeletonUtils = bundleModule("SkeletonUtils.js");
 const gltfLoader = bundleModule("GLTFLoader.js",
   `const { toTrianglesDrawMode } = ${bufferUtils};`);
-const vendor = `const SkeletonUtils = ${skeletonUtils};\nconst { GLTFLoader } = ${gltfLoader};\n`;
+const meshopt = bundleModule("MeshoptDecoder.js");
+const vendor = `const SkeletonUtils = ${skeletonUtils};\nconst { GLTFLoader } = ${gltfLoader};\nconst { MeshoptDecoder } = ${meshopt};\n`;
 
 for (const [name, code] of [["Three.js", three], ["game.js", game], ["vendor", vendor]])
   if (code.includes("</script")) throw new Error(name + " contiene </script");
@@ -62,6 +64,7 @@ const html = template
   .replace("/*__VENDOR__*/", () => vendor)
   .replace("/*__TEX__*/", () => textures)
   .replace("/*__CHARS__*/", () => characters)
+  .replace("/*__CARS__*/", () => cars)
   .replace("/*__GAME__*/", () => game);
 const goalsDir = join(root, "../goals/vice-state-mundo-abierto-lite/files");
 const outDir = existsSync(join(root, "../goals")) ? goalsDir : join(root, "dist");
