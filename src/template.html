@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VICE STATE</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#160b24;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#fff}
+  #gl{position:fixed;inset:0;display:block}
+  .hidden{display:none!important}
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:10}
+  #minimapWrap{position:absolute;left:18px;bottom:44px;width:232px;height:164px;border-radius:7px;overflow:hidden;border:3px solid rgba(10,10,14,.9);outline:1px solid rgba(255,255,255,.55);box-shadow:0 4px 24px rgba(0,0,0,.6);background:#123}
+  #minimap{width:100%;height:100%;display:block}
+  #barsWrap{position:absolute;left:18px;bottom:18px;width:232px;display:flex;gap:5px}
+  #healthBarWrap,#armorBarWrap{flex:1;height:9px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.55);border-radius:3px;overflow:hidden}
+  #healthBar{height:100%;width:100%;background:#58c96b;transition:width .2s}
+  #armorBar{height:100%;width:50%;background:#3f8fe0;transition:width .2s}
+  #zoneName{position:absolute;right:30px;bottom:96px;font-size:34px;font-weight:300;letter-spacing:4px;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.85),0 0 26px rgba(0,0,0,.5);text-transform:uppercase;transition:opacity .8s;pointer-events:none}
+  #topRight{position:absolute;right:22px;top:16px;text-align:right;text-shadow:0 2px 6px rgba(0,0,0,.7)}
+  #stars{font-size:26px;letter-spacing:3px;color:#3a3350;line-height:1}
+  #stars .on{color:#ffd23f;text-shadow:0 0 10px rgba(255,210,63,.8)}
+  #money{font-size:30px;font-weight:800;color:#7dffb0;margin-top:2px}
+  #clock{font-size:15px;font-weight:600;color:#ffe9f4;opacity:.95}
+
+  #speedo{position:absolute;right:26px;bottom:20px;text-align:right;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+  #speedNum{font-size:52px;font-weight:800;line-height:.95}
+  #speedUnit{font-size:14px;font-weight:700;letter-spacing:2px;color:#ffd9ec}
+  #carInfo{font-size:13px;font-weight:600;color:#cfefff;margin-top:2px}
+  #missionBox{position:absolute;left:50%;top:18px;transform:translateX(-50%);max-width:min(640px,86vw);text-align:center;background:rgba(16,8,32,.62);border:1px solid rgba(255,158,203,.45);border-radius:12px;padding:9px 18px 10px;backdrop-filter:blur(3px)}
+  #missionTitle{font-size:12px;font-weight:800;letter-spacing:2.5px;color:#ff9ecb;text-transform:uppercase}
+  #missionText{font-size:17px;font-weight:600;margin-top:1px}
+  #missionDist{font-size:13px;color:#9be7ff;font-weight:700}
+  #subtitle{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);max-width:min(760px,90vw);text-align:center;font-size:19px;font-weight:600;line-height:1.35;text-shadow:0 2px 5px #000,0 0 14px rgba(0,0,0,.8);background:rgba(0,0,0,.35);padding:6px 16px;border-radius:10px}
+  #subtitle b{color:#ffd23f}
+  #prompt{position:absolute;left:50%;bottom:56px;transform:translateX(-50%);font-size:16px;font-weight:700;background:rgba(10,6,24,.72);border:1px solid rgba(255,255,255,.5);padding:7px 16px;border-radius:999px;white-space:nowrap}
+  #prompt .key{background:#fff;color:#160b24;border-radius:5px;padding:1px 8px;margin-right:6px;font-weight:800}
+  #toast{position:absolute;left:50%;top:110px;transform:translateX(-50%);font-size:22px;font-weight:800;color:#7dffb0;text-shadow:0 2px 8px #000;opacity:0;transition:opacity .3s;text-align:center}
+  #fps{position:absolute;left:16px;top:14px;font:700 13px Consolas,monospace;background:rgba(0,0,0,.55);padding:4px 10px;border-radius:6px;color:#9be7ff}
+  #radioTag{position:absolute;right:26px;bottom:118px;font-size:14px;font-weight:700;color:#ffd9ec;text-shadow:0 1px 5px #000;text-align:right}
+  #vignette{position:fixed;inset:0;pointer-events:none;z-index:5;background:radial-gradient(ellipse at center,transparent 62%,rgba(20,4,36,.42) 100%)}
+  #damageFlash{position:fixed;inset:0;pointer-events:none;z-index:6;background:radial-gradient(ellipse at center,transparent 45%,rgba(255,30,60,.55) 100%);opacity:0;transition:opacity .15s}
+  /* ---------- Menús ---------- */
+  .overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center}
+  #mainMenu{background:linear-gradient(180deg,rgba(24,6,44,.25) 0%,rgba(24,6,44,.05) 40%,rgba(12,3,26,.78) 100%)}
+  .menuInner{text-align:center;padding:20px}
+  #gameTitle{font-size:min(96px,13vw);font-weight:900;letter-spacing:6px;line-height:.95;color:#fff;
+    text-shadow:0 0 26px rgba(255,64,160,.85),0 0 70px rgba(255,64,160,.5),3px 3px 0 #19c8d8}
+  #gameSub{font-size:min(19px,3.4vw);font-weight:700;letter-spacing:7px;color:#ffe3f1;text-shadow:0 2px 10px #000;margin:8px 0 34px}
+  .btn{display:block;width:320px;max-width:84vw;margin:10px auto;padding:13px 20px;font-size:18px;font-weight:800;letter-spacing:1.5px;
+    color:#fff;background:rgba(22,10,44,.78);border:2px solid rgba(255,158,203,.75);border-radius:12px;cursor:pointer;text-transform:uppercase}
+  .btn:hover{background:#ff409f;border-color:#fff;box-shadow:0 0 22px rgba(255,64,159,.65)}
+  .btn.small{width:260px;font-size:15px;padding:10px}
+  .btn:disabled{opacity:.38;cursor:default}
+  .btn:disabled:hover{background:rgba(22,10,44,.78);box-shadow:none}
+  #menuFoot{margin-top:26px;font-size:13px;color:#e9d8ff;text-shadow:0 1px 5px #000}
+  .panel{background:rgba(15,7,34,.94);border:2px solid rgba(255,158,203,.6);border-radius:18px;padding:26px 32px;max-width:min(620px,94vw);max-height:92vh;overflow-y:auto;box-shadow:0 18px 60px rgba(0,0,0,.7)}
+  .panel h2{font-size:26px;letter-spacing:3px;margin-bottom:16px;color:#ffd9ec;text-transform:uppercase}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:11px 0;font-size:16px;font-weight:600}
+  .row select{background:#241145;color:#fff;border:1px solid #ff9ecb;border-radius:8px;padding:6px 10px;font-size:15px;font-weight:700}
+  .row input[type=range]{width:180px;accent-color:#ff409f}
+  .row input[type=checkbox]{width:20px;height:20px;accent-color:#ff409f}
+  .controlsTable{width:100%;border-collapse:collapse;font-size:15px}
+  .controlsTable td{padding:5px 6px;border-bottom:1px solid rgba(255,255,255,.14)}
+  .controlsTable td:first-child{font-weight:800;color:#9be7ff;white-space:nowrap;width:170px}
+  #pauseMenu,#settingsMenu,#controlsMenu,#choiceMenu{background:rgba(10,4,24,.55)}
+  #bigMap{background:rgba(10,4,24,.72);flex-direction:column}
+  #bigMapCanvas{border:3px solid rgba(255,255,255,.85);border-radius:14px;box-shadow:0 14px 50px rgba(0,0,0,.7);max-width:92vmin;max-height:82vmin}
+  #bigMapHint{margin-top:12px;font-weight:700;text-shadow:0 1px 5px #000}
+  #mapLegend{margin-top:8px;display:flex;gap:18px;font-weight:700;font-size:14px;text-shadow:0 1px 5px #000}
+  .lgObjetivo{color:#ffd23f}.lgTaller{color:#7db9f2}.lgGas{color:#ff9a8a}.lgRest{color:#ff9ecb}.lgPol{color:#ff5d73}.lgRuta{color:#c084fc}
+  #loading{position:fixed;inset:0;z-index:40;background:#160b24;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+  #loading .t{font-size:44px;font-weight:900;letter-spacing:5px;text-shadow:0 0 22px rgba(255,64,160,.8)}
+  #loading .s{color:#ffd9ec;font-weight:600}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="vignette"></div>
+<div id="damageFlash"></div>
+
+<div id="hud" class="hidden">
+  <div id="fps" class="hidden">60 FPS</div>
+  <div id="minimapWrap"><canvas id="minimap" width="300" height="212"></canvas></div>
+  <div id="barsWrap"><div id="healthBarWrap"><div id="healthBar"></div></div><div id="armorBarWrap"><div id="armorBar"></div></div></div>
+  <div id="zoneName" class="hidden"></div>
+  <div id="topRight">
+    <div id="stars"></div>
+    <div id="money">$0</div>
+    <div id="clock">18:40</div>
+  </div>
+  <div id="missionBox" class="hidden">
+    <div id="missionTitle"></div>
+    <div id="missionText"></div>
+    <div id="missionDist"></div>
+  </div>
+  <div id="toast"></div>
+  <div id="subtitle" class="hidden"></div>
+  <div id="prompt" class="hidden"></div>
+  <div id="radioTag" class="hidden"></div>
+  <div id="speedo" class="hidden">
+    <div><span id="speedNum">0</span> <span id="speedUnit">KM/H</span></div>
+    <div id="carInfo"></div>
+  </div>
+</div>
+
+<div id="mainMenu" class="overlay hidden">
+  <div class="menuInner">
+    <div id="gameTitle">VICE STATE</div>
+    <div id="gameSub">ESPAÑA ENTERA · EN MINIATURA</div>
+    <button class="btn" id="btnContinue">Continuar</button>
+    <button class="btn" id="btnNew">Nueva partida</button>
+    <button class="btn" id="btnSettings">Configuración</button>
+    <button class="btn" id="btnControls">Controles</button>
+    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.2 · WASD + ratón · F para entrar en un coche</div>
+  </div>
+</div>
+
+<div id="pauseMenu" class="overlay hidden">
+  <div class="panel" style="text-align:center">
+    <h2>Pausa</h2>
+    <button class="btn small" id="btnResume">Seguir jugando</button>
+    <button class="btn small" id="btnSave">Guardar partida</button>
+    <button class="btn small" id="btnPauseSettings">Configuración</button>
+    <button class="btn small" id="btnPauseControls">Controles</button>
+    <button class="btn small" id="btnRestartStory">Reiniciar historia</button>
+    <button class="btn small" id="btnToMenu">Menú principal</button>
+  </div>
+</div>
+
+<div id="settingsMenu" class="overlay hidden">
+  <div class="panel">
+    <h2>Configuración</h2>
+    <div class="row"><span>Calidad gráfica</span>
+      <select id="setQuality"><option value="baja">BAJA</option><option value="media">MEDIA</option><option value="alta">ALTA</option></select></div>
+    <div class="row"><span>Modo PC PATATA 🥔</span><input type="checkbox" id="setPatata"></div>
+    <div class="row"><span>Escalado FSR (más FPS)</span>
+      <select id="setFsr"><option value="no">No</option><option value="calidad">Calidad 77%</option><option value="equilibrado">Equilibrado 67%</option><option value="rendimiento">Rendimiento 50%</option><option value="ultra">Ultra 40%</option></select></div>
+    <div style="font-size:13px;line-height:1.45;color:#cdbfe8;margin:-4px 0 8px">DLSS es solo de gráficas NVIDIA RTX; en tu Intel usamos FSR, que hace lo mismo: renderiza más pequeño y lo escala con nitidez para ganar FPS.</div>
+    <div class="row"><span>Resolución interna</span>
+      <select id="setRes"><option value="0.6">720p aprox.</option><option value="0.8">900p aprox.</option><option value="1">1080p / nativa</option></select></div>
+    <div class="row"><span>Clima</span>
+      <select id="setWeather"><option value="auto">Automático</option><option value="sol">Siempre sol</option><option value="lluvia">Lluvia</option></select></div>
+    <div class="row"><span>Volumen general</span><input type="range" id="volMaster" min="0" max="100"></div>
+    <div class="row"><span>Motor y efectos</span><input type="range" id="volEngine" min="0" max="100"></div>
+    <div class="row"><span>Ambiente</span><input type="range" id="volAmbient" min="0" max="100"></div>
+    <div class="row"><span>Radio</span><input type="range" id="volRadio" min="0" max="100"></div>
+    <div class="row"><span>Mostrar FPS</span><input type="checkbox" id="setFps"></div>
+    <div class="row"><span>Rendimiento ahora</span><span id="perfInfo">—</span></div>
+    <button class="btn small" id="btnSettingsBack">Volver</button>
+  </div>
+</div>
+
+<div id="controlsMenu" class="overlay hidden">
+  <div class="panel">
+    <h2>Controles</h2>
+    <table class="controlsTable">
+      <tr><td>W A S D</td><td>Moverte / conducir</td></tr>
+      <tr><td>Ratón</td><td>Cámara (clic para capturarlo) · rueda: zoom</td></tr>
+      <tr><td>Flechas / Q E</td><td>Girar la cámara sin ratón</td></tr>
+      <tr><td>Shift</td><td>Correr a pie</td></tr>
+      <tr><td>Espacio</td><td>Saltar a pie · freno de mano en coche</td></tr>
+      <tr><td>F</td><td>Entrar / salir de un coche</td></tr>
+      <tr><td>E</td><td>Interactuar (puertas, taller, gasolinera)</td></tr>
+      <tr><td>C</td><td>Cámara: tercera persona / capó / cinematográfica</td></tr>
+      <tr><td>R</td><td>Radio del coche (3 emisoras + apagado)</td></tr>
+      <tr><td>M</td><td>Mapa completo</td></tr>
+      <tr><td>P / Esc</td><td>Pausa</td></tr>
+      <tr><td>F3</td><td>Mostrar FPS</td></tr>
+      <tr><td>F11</td><td>Pantalla completa (en la app de Windows)</td></tr>
+    </table>
+    <button class="btn small" id="btnControlsBack" style="margin-top:16px">Volver</button>
+  </div>
+</div>
+
+<div id="choiceMenu" class="overlay hidden">
+  <div class="panel" style="text-align:center">
+    <h2>El maletín</h2>
+    <p style="font-size:16px;line-height:1.5;margin-bottom:18px">Lola te espera en el restaurante con <b style="color:#7dffb0">$2.000</b> limpios.<br>
+    Rocco paga <b style="color:#7dffb0">$3.500</b> en el puerto… pero la policía ya huele el trato.</p>
+    <button class="btn small" id="btnChoiceLola">Entregar a Lola · $2.000</button>
+    <button class="btn small" id="btnChoiceRocco">Vender a Rocco · $3.500</button>
+  </div>
+</div>
+
+<div id="bigMap" class="overlay hidden">
+  <canvas id="bigMapCanvas" width="760" height="760"></canvas>
+  <div id="bigMapHint">ESPAÑA — M o Esc para cerrar · rueda: zoom · arrastrar: mover · doble clic: centrar</div>
+  <div id="mapLegend"><span class="lgObjetivo">★ Objetivo</span><span class="lgTaller">🔧 Taller</span><span class="lgGas">⛽ Gasolinera</span><span class="lgRest">🍽 Restaurante</span><span class="lgPol">● Policía</span><span class="lgRuta">— Ruta GPS</span></div>
+</div>
+
+<div id="loading"><div class="t">VICE STATE</div><div class="s">Cargando España…</div></div>
+
+<script>
+"use strict";
+const THREE = (() => {
+/*__THREE__*/
+})();
+</script>
+<script>
+"use strict";
+/*__VENDOR__*/
+/*__TEX__*/
+/*__CHARS__*/
+/*__GAME__*/
+</script>
+</body>
+</html>
