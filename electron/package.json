@@ -1,0 +1,68 @@
+{
+  "name": "vice-state",
+  "productName": "VICE STATE",
+  "version": "0.2.0",
+  "description": "VICE STATE — mundo abierto original de SoyHckrcitoo: España entera en miniatura jugable, 6 misiones, policía, FSR y modo PC PATATA.",
+  "author": "SoyHckrcitoo",
+  "license": "MIT",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable --x64",
+    "build:linux": "electron-builder --linux AppImage tar.gz --x64",
+    "build:mac": "electron-builder --mac zip --x64 --arm64"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.soyhckrcitoo.vicestate",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "game",
+        "to": "game"
+      }
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "artifactName": "VICE-STATE.${ext}"
+    },
+    "portable": {
+      "artifactName": "VICE-STATE.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Game",
+      "icon": "build/icon.png",
+      "artifactName": "VICE-STATE-Linux.${ext}",
+      "executableName": "vice-state"
+    },
+    "mac": {
+      "target": [
+        "zip"
+      ],
+      "category": "public.app-category.games",
+      "icon": "build/icon.png",
+      "artifactName": "VICE-STATE-Mac-${arch}.${ext}",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    }
+  }
+}
