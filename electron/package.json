@@ -1,8 +1,8 @@
 {
   "name": "vice-state",
   "productName": "VICE STATE",
-  "version": "0.3.0",
-  "description": "VICE STATE v0.3 — mundo abierto original de SoyHckrcitoo: España entera en miniatura con Marco y Lola jugables, 6 misiones, policía, FSR y modo PC PATATA.",
+  "version": "0.4.0",
+  "description": "VICE STATE v0.3 \u2014 mundo abierto original de SoyHckrcitoo: Espa\u00f1a entera en miniatura con Marco y Lola jugables, 6 misiones, polic\u00eda, FSR y modo PC PATATA.",
   "author": "SoyHckrcitoo",
   "license": "MIT",
   "main": "src/main.cjs",
