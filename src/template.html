@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VICE STATE v0.4 — Marco y Lola</title>
+<title>VICE STATE v0.5 — Marco y Lola</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{width:100%;height:100%;overflow:hidden;background:#160b24;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#fff}
@@ -50,6 +50,13 @@
   #heroHint .key{background:#fff;color:#160b24;border-radius:4px;padding:0 6px;font-weight:800}
   #switchFade{position:fixed;inset:0;z-index:15;background:radial-gradient(ellipse at center,transparent 30%,rgba(10,4,24,.92) 100%);opacity:0;pointer-events:none;transition:opacity .12s}
   #switchLabel{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);z-index:16;font-size:min(54px,9vw);font-weight:900;letter-spacing:5px;text-shadow:0 0 24px rgba(255,64,160,.85),0 3px 8px #000;opacity:0;pointer-events:none;text-transform:uppercase;transition:opacity .15s}
+  #dialogue{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);width:min(680px,92vw);background:rgba(10,6,24,.88);border:1px solid rgba(255,209,63,.65);border-radius:14px;padding:13px 16px;pointer-events:auto;box-shadow:0 14px 44px rgba(0,0,0,.65)}
+  #dialogueName{font-size:13px;font-weight:900;letter-spacing:2px;color:#ffd23f;text-transform:uppercase}
+  #dialogueText{font-size:18px;font-weight:600;line-height:1.35;margin:3px 0 10px}
+  #dialogueOptions{display:flex;flex-wrap:wrap;gap:8px}
+  .dlgBtn{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.45);color:#fff;border-radius:999px;padding:7px 13px;font-size:14px;font-weight:800;cursor:pointer}
+  .dlgBtn:hover{background:#ff409f;border-color:#fff}
+  .dlgBtn .key{background:#fff;color:#160b24;border-radius:4px;padding:0 6px;margin-right:6px}
   #radioTag{position:absolute;right:26px;bottom:118px;font-size:14px;font-weight:700;color:#ffd9ec;text-shadow:0 1px 5px #000;text-align:right}
   #vignette{position:fixed;inset:0;pointer-events:none;z-index:5;background:radial-gradient(ellipse at center,transparent 62%,rgba(20,4,36,.42) 100%)}
   #damageFlash{position:fixed;inset:0;pointer-events:none;z-index:6;background:radial-gradient(ellipse at center,transparent 45%,rgba(255,30,60,.55) 100%);opacity:0;transition:opacity .15s}
@@ -121,6 +128,7 @@
   <div id="subtitle" class="hidden"></div>
   <div id="prompt" class="hidden"></div>
   <div id="radioTag" class="hidden"></div>
+  <div id="dialogue" class="hidden"><div id="dialogueName"></div><div id="dialogueText"></div><div id="dialogueOptions"></div></div>
   <div id="speedo" class="hidden">
     <div><span id="speedNum">0</span> <span id="speedUnit">KM/H</span></div>
     <div id="carInfo"></div>
@@ -135,7 +143,7 @@
     <button class="btn" id="btnNew">Nueva partida</button>
     <button class="btn" id="btnSettings">Configuración</button>
     <button class="btn" id="btnControls">Controles</button>
-    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.4 · Personas y coches realistas · Tab para cambiar · F para entrar en un coche</div>
+    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.5 · NPCs vivos: habla, pelea y roba coches · Tab cambiar · E hablar · F coche · V puñetazo</div>
   </div>
 </div>
 
@@ -186,7 +194,10 @@
       <tr><td>C / Ctrl</td><td>Agacharse a pie (en coche, C cambia la cámara)</td></tr>
       <tr><td>Espacio</td><td>Saltar a pie · freno de mano en coche</td></tr>
       <tr><td>F</td><td>Entrar / salir de un coche</td></tr>
-      <tr><td>E</td><td>Interactuar (puertas, taller, gasolinera)</td></tr>
+      <tr><td>E</td><td>Hablar con cualquier persona / interactuar (puertas, taller, gasolinera)</td></tr>
+      <tr><td>1–4</td><td>Elegir respuesta en una conversación</td></tr>
+      <tr><td>V</td><td>Puñetazo a pie</td></tr>
+      <tr><td>F (coche ocupado)</td><td>Robar el coche: puerta, conductor y forcejeo (muévete para cancelar)</td></tr>
       <tr><td>C</td><td>Cámara: tercera persona / capó / cinematográfica</td></tr>
       <tr><td>R</td><td>Radio del coche (3 emisoras + apagado)</td></tr>
       <tr><td>M</td><td>Mapa completo</td></tr>

@@ -1,5 +1,5 @@
 /* ============================================================
-   VICE STATE v0.3 — mundo abierto original de SoyHckrcitoo
+   VICE STATE v0.5 — mundo abierto original de SoyHckrcitoo
    España entera en miniatura jugable con DOBLE PROTAGONISTA:
    Marco Vidal y Lola Ferrer, pareja criminal original (Tab para
    cambiar; cada uno conserva posición, coche, salud y chaleco;
@@ -128,7 +128,8 @@ function inSpain(x,z){
 /* ---------- Estado ---------- */
 const S = {
   mode:"menu",            // menu | foot | car | interior
-  paused:false, mapOpen:false, choiceOpen:false,
+  paused:false, mapOpen:false, choiceOpen:false, dialogueOpen:false,
+  gangPeaceT:0, shotsFired:0, sideErrand:null,
   money:250, health:100, armor:50, stars:0, mission:0, step:0, storyDone:false,
   timeH:18.65,            // hora del día (atardecer al empezar)
   raining:false, rainAmt:0, weatherTimer:60,
@@ -239,6 +240,13 @@ function thud(vol){ if(!AU.ctx)return; const ctx=AU.ctx,src=ctx.createBufferSour
   const g=ctx.createGain();g.gain.setValueAtTime(clamp(vol,0,0.7),ctx.currentTime);
   g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.22);
   src.connect(f);f.connect(g);g.connect(AU.gEngine);src.start();src.stop(ctx.currentTime+0.25); }
+function shotSound(){ if(!AU.ctx)return; const ctx=AU.ctx,src=ctx.createBufferSource();src.buffer=AU.noiseBuf;
+  const f=ctx.createBiquadFilter();f.type="highpass";f.frequency.value=900;
+  const g=ctx.createGain();g.gain.setValueAtTime(0.5,ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.16);
+  src.connect(f);f.connect(g);g.connect(AU.gEngine);src.start();src.stop(ctx.currentTime+0.18);
+  beep(140,0.08,"square",0.12); }
+function punchSound(){ thud(0.32); beep(95,0.07,"sine",0.14); }
 /* Radio: 3 emisoras originales con secuenciador por pasos */
 const RADIO=[
   null,
@@ -952,6 +960,36 @@ function updateTrafficLights(now){
    CIUDAD — edificios instanciados + detalle por sectores
    ============================================================ */
 const colliders=[];   // {x1,x2,z1,z2,h}
+/* Edificios enterables (v0.5): TODOS tienen puerta física en la
+   fachada sur e interior procedural en planta baja. Sin botones
+   ni pantallas de carga: se entra caminando. */
+const enterableBuildings=[];
+let buildingSeq=1;
+let activeInterior=null;
+function buildingTypeFor(zone,style,h,sign){
+  if(sign==="LA BRASA")return "restaurante";
+  if(sign==="NEÓN")return "discoteca";
+  if(sign==="TALLER TURBO SUR")return "taller";
+  if(sign==="COMISARÍA")return "comisaria";
+  if(sign&&sign.indexOf("HOSPITAL")>=0)return "hospital";
+  if(zone==="industrial")return "almacen";
+  if(zone==="centro")return h>26?"oficina":(Math.random()<0.5?"tienda":"bar");
+  if(zone==="lujo")return Math.random()<0.6?"vivienda":"tienda";
+  if(zone==="puerto")return "almacen";
+  return Math.random()<0.72?"vivienda":(Math.random()<0.5?"tienda":"bar");
+}
+function registerBuilding(b){
+  b.id=buildingSeq++;
+  b.doorX=b.x;b.doorZ=b.z+b.d/2;b.doorW=1.7;
+  b.type=b.type||buildingTypeFor(b.zone,b.style,b.h,b.sign);
+  if(b.collider)b.collider.building=b;
+  enterableBuildings.push(b);
+  return b;
+}
+function playerInsideBuilding(b){
+  return Math.abs(player.pos.x-b.x)<b.w/2-0.15&&
+    Math.abs(player.pos.z-b.z)<b.d/2-0.15&&player.pos.y<3;
+}
 // surfaces declarado arriba, junto a las aceras
 const grid=new Map(); // hash espacial para colisiones
 function addCollider(x,z,w,d,h){
@@ -973,10 +1011,28 @@ function collidersNear(x,z){
   return out;
 }
 /* Empuja un círculo (x,z,r) fuera de los AABB. Devuelve impacto. */
-function collideCircle(p,r,ignoreH){
+function collideCircle(p,r,ignoreH,isPlayer){
   let hit=0;
   for(const c of collidersNear(p.x,p.z)){
     if(ignoreH!==undefined && ignoreH>=c.h-0.4) continue; // estás encima
+    if(isPlayer&&c.building&&(ignoreH||0)<3){
+      const b=c.building,hw=b.w/2,hd=b.d/2;
+      const dx=p.x-b.x,dz=p.z-b.z;
+      if(Math.abs(dx)<hw+r&&Math.abs(dz)<hd+r){
+        const inDoorX=Math.abs(p.x-b.doorX)<b.doorW/2-0.18;
+        if(inDoorX&&dz>hd-1.35){
+          // pasillo de la puerta: cruza la fachada sur caminando
+          p.x=clamp(p.x,b.doorX-b.doorW/2+0.32,b.doorX+b.doorW/2-0.32);
+          continue;
+        }
+        if(Math.abs(dx)<hw&&Math.abs(dz)<hd){
+          // dentro: paredes interiores (salvo el hueco de la puerta)
+          p.x=clamp(p.x,b.x-hw+r+0.18,b.x+hw-r-0.18);
+          p.z=clamp(p.z,b.z-hd+r+0.18,b.z+hd-r-0.18);
+          hit=Math.max(hit,0.4);continue;
+        }
+      }
+    }
     const nx=clamp(p.x,c.x1,c.x2),nz=clamp(p.z,c.z1,c.z2);
     let dx=p.x-nx,dz=p.z-nz; const d2=dx*dx+dz*dz;
     if(d2<r*r){
@@ -985,6 +1041,17 @@ function collideCircle(p,r,ignoreH){
         if(m===dl)p.x=c.x1-r;else if(m===dr)p.x=c.x2+r;else if(m===dn)p.z=c.z1-r;else p.z=c.z2+r;
         hit=1;
       }else{ const d=Math.sqrt(d2); p.x=nx+dx/d*r; p.z=nz+dz/d*r; hit=Math.max(hit,1-d/r); }
+    }
+  }
+  if(isPlayer&&activeInterior&&activeInterior.furniture){
+    for(const f of activeInterior.furniture){
+      const nx=clamp(p.x,f.x1,f.x2),nz=clamp(p.z,f.z1,f.z2);
+      let dx=p.x-nx,dz=p.z-nz;const d2=dx*dx+dz*dz;
+      if(d2<r*r){
+        if(d2<0.0001){p.z=f.z2+r;}
+        else{const d=Math.sqrt(d2);p.x=nx+dx/d*r;p.z=nz+dz/d*r;}
+        hit=Math.max(hit,0.5);
+      }
     }
   }
   p.x=clamp(p.x,-WORLD,WORLD); p.z=clamp(p.z,-WORLD-18,WORLD+18);
@@ -1019,9 +1086,12 @@ function addBuilding(x,z,w,d,h,color){
   else if(zone==="industrial")style=Math.random()<0.5?"metal":"hormigon";
   else if(zone==="lujo")style="estuco";
   else style=Math.random()<0.45?"ladrillo":"estuco";
-  buildingData.push({x,z,w,d,h,color,style,zone});
-  addCollider(x,z,w,d,h);
+  const b={x,z,w,d,h,color,style,zone};
+  buildingData.push(b);
+  b.collider=addCollider(x,z,w,d,h);
+  registerBuilding(b);
   surfaces.push({x1:x-w/2,x2:x+w/2,z1:z-d/2,z2:z+d/2,y:h});
+  return b;
 }
 const reservedLots=[
   {x:PLACES.restaurante.x,z:PLACES.restaurante.z,r:26},{x:PLACES.discoteca.x,z:PLACES.discoteca.z,r:28},
@@ -1072,6 +1142,7 @@ function buildCity(){
     const list=groups[key];
     const inst=new THREE.InstancedMesh(geo,facadeMat(style,+bucket,+variant),list.length);
     list.forEach((b,i)=>{
+      b.inst=inst;b.instIndex=i;
       m4.makeScale(b.w,b.h,b.d);m4.setPosition(b.x,0,b.z);
       inst.setMatrixAt(i,m4);
       // tinte por instancia: pasteles Miami en estuco, neutro en el resto
@@ -1092,6 +1163,7 @@ function buildCity(){
   const plinthInst=new THREE.InstancedMesh(geo,
     new THREE.MeshStandardMaterial({color:0x4c4640,roughness:0.95}),buildingData.length);
   buildingData.forEach((b,i)=>{
+    b.plinthInst=plinthInst;b.plinthIndex=i;
     m4.makeScale(b.w+0.4,0.55,b.d+0.4);m4.setPosition(b.x,b.h,b.z);roofInst.setMatrixAt(i,m4);
     m4.makeScale(b.w+0.85,0.34,b.d+0.85);m4.setPosition(b.x,b.h-0.42,b.z);corniceInst.setMatrixAt(i,m4);
     m4.makeScale(b.w+0.5,1.15,b.d+0.5);m4.setPosition(b.x,0,b.z);plinthInst.setMatrixAt(i,m4);
@@ -1104,6 +1176,7 @@ function buildCity(){
     if(!list.length)continue;
     const shopInst=new THREE.InstancedMesh(geo,shopfrontMat(variant),list.length);
     list.forEach((b,i)=>{
+      b.shopInst=shopInst;b.shopIndex=i;
       m4.makeScale(b.w+0.34,3.1,b.d+0.34);m4.setPosition(b.x,0,b.z);
       shopInst.setMatrixAt(i,m4);
     });
@@ -1183,7 +1256,9 @@ function specialBuilding(x,z,w,d,h,color,sign,signBg,signFg,signY){
     neonGlows.push(glow);
   }
   scene.add(g);
-  addCollider(x,z,w,d,h);
+  const b={x,z,w,d,h,color,style,sign,mesh:body,shopGlass,zone:zoneOf(x,z)};
+  b.collider=addCollider(x,z,w,d,h);
+  registerBuilding(b);
   surfaces.push({x1:x-w/2,x2:x+w/2,z1:z-d/2,z2:z+d/2,y:h});
   return g;
 }
@@ -1209,7 +1284,8 @@ specialBuilding(PLACES.hospital.x,PLACES.hospital.z,28,20,18,0xf4f6f8,"HOSPITAL 
   const shop=new THREE.Mesh(new THREE.BoxGeometry(16,6,10),
     new THREE.MeshStandardMaterial({color:0xf6e3ce,map:windowTex,emissive:0xffbe62,emissiveMap:windowEmissive,emissiveIntensity:0}));
   shop.position.set(x,3,z-14); shop.castShadow=true; scene.add(shop); neonMats.push(shop.material);
-  addCollider(x,z-14,16,10,6);
+  {const b={x,z:z-14,w:16,d:10,h:6,style:"estuco",type:"tienda",mesh:shop,zone:"residencial"};
+   b.collider=addCollider(x,z-14,16,10,6);registerBuilding(b);}
   for(let i=-1;i<=1;i++){
     const pump=new THREE.Mesh(new THREE.BoxGeometry(1,1.7,0.7),
       new THREE.MeshStandardMaterial({color:0xe23b3b}));
@@ -1257,11 +1333,13 @@ specialBuilding(PLACES.hospital.x,PLACES.hospital.z,28,20,18,0xf4f6f8,"HOSPITAL 
     new THREE.MeshStandardMaterial({color:0x9fb4c0,side:THREE.DoubleSide}));
   hangar.rotation.z=Math.PI/2; hangar.rotation.y=Math.PI/2;
   hangar.position.set(118,0,-632); hangar.castShadow=true; scene.add(hangar);
-  addCollider(118,-632,26,20,11);
+  {const b={x:118,z:-632,w:26,d:20,h:11,style:"metal",type:"hangar",mesh:hangar,keepExterior:true,zone:"industrial"};
+   b.collider=addCollider(118,-632,26,20,11);registerBuilding(b);}
   const tower=new THREE.Mesh(new THREE.CylinderGeometry(2.2,3,17,10),
     new THREE.MeshStandardMaterial({color:0xe8e2d4}));
   tower.position.set(160,8.5,-632); tower.castShadow=true; scene.add(tower);
-  addCollider(160,-632,5,5,17);
+  {const b={x:160,z:-632,w:5,d:5,h:17,style:"hormigon",type:"oficina",mesh:tower,keepExterior:true,zone:"industrial"};
+   b.collider=addCollider(160,-632,5,5,17);registerBuilding(b);}
   const cab=new THREE.Mesh(new THREE.CylinderGeometry(3.6,3.6,3,10),
     new THREE.MeshStandardMaterial({color:0x22384a}));
   cab.position.set(160,18.5,-632); scene.add(cab);
@@ -1794,7 +1872,10 @@ function updateSectors(cx,cz){
 const ROOF_SPOT={x:-70,z:-30};
 {
   // edificio bajo propio con escalera de cajas detrás
-  addBuilding(ROOF_SPOT.x,ROOF_SPOT.z,16,14,5.4,0xf2c9bb);
+  const roofB=addBuilding(ROOF_SPOT.x,ROOF_SPOT.z,16,14,5.4,0xf2c9bb);
+  const roofMesh=new THREE.Mesh(new THREE.BoxGeometry(16,5.4,14),facadeMat("estuco",0));
+  roofMesh.position.set(ROOF_SPOT.x,2.7,ROOF_SPOT.z);roofMesh.castShadow=true;
+  scene.add(roofMesh);roofB.mesh=roofMesh;roofB.type="vivienda";
   const crateM=new THREE.MeshStandardMaterial({color:0xa9743f});
   const crateM2=new THREE.MeshStandardMaterial({color:0x8a5a30});
   for(let i=0;i<6;i++){
@@ -1875,8 +1956,10 @@ function buildCityCluster(city){
     const style=city.name==="BARCELONA"?(srnd()<0.4?"cristal":"estuco"):
       city.name==="SEVILLA"?(srnd()<0.6?"estuco":"ladrillo"):
       srnd()<0.35?"ladrillo":srnd()<0.6?"estuco":"hormigon";
-    list.push({x,z,w:11+srnd()*10,d:11+srnd()*10,h,style});
-    addCollider(x,z,list[list.length-1].w,list[list.length-1].d,h);
+    const bb={x,z,w:11+srnd()*10,d:11+srnd()*10,h,style,zone:"residencial",color:0xf2e4d8};
+    list.push(bb);
+    bb.collider=addCollider(x,z,bb.w,bb.d,h);
+    registerBuilding(bb);
   }
   const geo=new THREE.BoxGeometry(1,1,1);geo.translate(0,0.5,0);
   const groups={};
@@ -1887,7 +1970,8 @@ function buildCityCluster(city){
   for(const key in groups){
     const [style,bucket,variant]=key.split("|"),l=groups[key];
     const inst=new THREE.InstancedMesh(geo,facadeMat(style,+bucket,+variant),l.length);
-    l.forEach((b,i)=>{m4.makeScale(b.w,b.h,b.d);m4.setPosition(b.x,0,b.z);
+    l.forEach((b,i)=>{b.inst=inst;b.instIndex=i;
+      m4.makeScale(b.w,b.h,b.d);m4.setPosition(b.x,0,b.z);
       inst.setMatrixAt(i,m4);
       inst.setColorAt(i,col.setHSL(0.05+srnd()*0.09,0.28+srnd()*0.25,0.78+srnd()*0.2));});
     inst.castShadow=true;inst.receiveShadow=true;grp.add(inst);
@@ -1929,7 +2013,8 @@ for(const t of TOWNS){
     const roof=new THREE.Mesh(new THREE.BoxGeometry(w+0.5,0.5,d+0.5),
       pbrMat("roof",{rx:3,ry:3,roughness:0.95,env:0.25}));
     roof.position.set(x,h+0.25,z);grp.add(roof);
-    addCollider(x,z,w,d,h);
+    {const bb={x,z,w,d,h,style:"estuco",zone:"residencial",color:0xf2e4d8,mesh:b};
+     bb.collider=addCollider(x,z,w,d,h);registerBuilding(bb);}
   }
   citySign(t.x-58,t.z+38,t.name.toUpperCase(),0.4);
   cityGroups.push({city:{name:t.name,x:t.x,z:t.z,r:90},group:grp});
@@ -1947,7 +2032,9 @@ for(const t of TOWNS){
       new THREE.MeshStandardMaterial({color:0x7a4a32,roughness:0.85}));
     tip.position.set(tw.position.x,44+((i*13)%22)+3,tw.position.z);sagrada.add(tip);
   }
-  scene.add(sagrada);addCollider(812,-585,26,20,50);
+  scene.add(sagrada);
+  {const b={x:812,z:-585,w:26,d:20,h:50,style:"estuco",type:"iglesia",mesh:sagrada,keepExterior:true,zone:"centro"};
+   b.collider=addCollider(812,-585,26,20,50);registerBuilding(b);}
   // Sevilla: torre campanario
   const giralda=new THREE.Group();giralda.position.set(-575,0,545);
   const gt=new THREE.Mesh(new THREE.BoxGeometry(11,52,11),
@@ -1956,12 +2043,16 @@ for(const t of TOWNS){
   const gtop=new THREE.Mesh(new THREE.ConeGeometry(6.5,13,4),
     pbrMat("roof",{rx:3,ry:3,roughness:0.95}));
   gtop.position.y=58.5;gtop.rotation.y=Math.PI/4;giralda.add(gtop);
-  scene.add(giralda);addCollider(-575,545,13,13,52);
+  scene.add(giralda);
+  {const b={x:-575,z:545,w:13,d:13,h:52,style:"ladrillo",type:"iglesia",mesh:giralda,keepExterior:true,zone:"centro"};
+   b.collider=addCollider(-575,545,13,13,52);registerBuilding(b);}
   // Bilbao: museo metálico ondulado (original)
   const museo=new THREE.Mesh(new THREE.SphereGeometry(17,20,14),
     pbrMat("metal",{rx:4,ry:2,roughness:0.32,metalness:0.85,env:1.2,color:0xd8dde2}));
   museo.scale.set(1.5,0.62,1);museo.position.set(238,7,-668);
-  museo.castShadow=true;scene.add(museo);addCollider(238,-668,44,30,16);
+  museo.castShadow=true;scene.add(museo);
+  {const b={x:238,z:-668,w:44,d:30,h:16,style:"metal",type:"museo",mesh:museo,keepExterior:true,zone:"centro"};
+   b.collider=addCollider(238,-668,44,30,16);registerBuilding(b);}
   // A Coruña: faro
   const faro=new THREE.Group();faro.position.set(-985,0,-700);
   const ft=new THREE.Mesh(new THREE.CylinderGeometry(3.2,4.6,34,12),
@@ -1971,12 +2062,15 @@ for(const t of TOWNS){
     new THREE.MeshBasicMaterial({color:0xffe9a8}));
   flamp.position.y=36;faro.add(flamp);
   addGlow(0,36,0,26,0xffe9a8,0.35,faro);
-  scene.add(faro);addCollider(-985,-700,9,9,34);
+  scene.add(faro);
+  {const b={x:-985,z:-700,w:9,d:9,h:34,style:"estuco",type:"oficina",mesh:faro,keepExterior:true,zone:"residencial"};
+   b.collider=addCollider(-985,-700,9,9,34);registerBuilding(b);}
   // Madrid: torres de la Castellana
   [[-190,-150,86],[-168,-128,72],[-212,-118,64]].forEach(([x,z,h])=>{
     const tw=new THREE.Mesh(new THREE.BoxGeometry(24,h,24),facadeMat("cristal",3));
     tw.position.set(x,h/2,z);tw.castShadow=true;scene.add(tw);
-    addCollider(x,z,24,24,h);
+    const b={x,z,w:24,d:24,h,style:"cristal",type:"oficina",mesh:tw,zone:"centro",color:0xdfe8f2};
+    b.collider=addCollider(x,z,24,24,h);registerBuilding(b);
   });
 }
 /* autovías 3D entre ciudades */
@@ -2244,6 +2338,287 @@ const INTERIOR={x:0,z:0,y:-60,w:26,d:18};
   scene.add(g);
 }
 
+
+/* ============================================================
+   INTERIORES FÍSICOS (v0.5): todos los edificios se pueden
+   entrar caminando por una puerta articulada, sin botones ni
+   pantallas de carga. Solo el edificio cercano tiene interior
+   activo (streaming ligero); el resto muestra su puerta.
+   Planta baja/lobby por tipo: vivienda, tienda, bar,
+   restaurante, oficina, taller, comisaría, hospital,
+   discoteca, almacén, hangar, museo e iglesia.
+   ============================================================ */
+const interiorGroup=new THREE.Group();scene.add(interiorGroup);
+const _unitBox=new THREE.BoxGeometry(1,1,1);
+const _intMats={};
+function intMat(color,rough,emissive){
+  const key=color+"|"+(rough||0.9)+"|"+(emissive||0);
+  if(!_intMats[key])_intMats[key]=new THREE.MeshStandardMaterial({color,
+    roughness:rough===undefined?0.9:rough,envMapIntensity:0.35,
+    emissive:emissive||0x000000,emissiveIntensity:emissive?0.85:0});
+  return _intMats[key];
+}
+function intBox(parent,x,y,z,w,h,d,mat,ry){
+  const m=new THREE.Mesh(_unitBox,mat);
+  m.position.set(x,y,z);m.scale.set(w,h,d);
+  if(ry)m.rotation.y=ry;
+  m.castShadow=false;m.receiveShadow=true;
+  parent.add(m);return m;
+}
+/* Puertas visibles en TODOS los edificios (instanciadas) */
+let doorInst=null,doorFrameInst=null;
+{
+  const n=enterableBuildings.length;
+  doorInst=new THREE.InstancedMesh(new THREE.BoxGeometry(1.7,2.6,0.1),
+    new THREE.MeshStandardMaterial({color:0x4a2c1c,roughness:0.75,envMapIntensity:0.4}),n);
+  doorFrameInst=new THREE.InstancedMesh(new THREE.BoxGeometry(2.05,2.95,0.14),
+    new THREE.MeshStandardMaterial({color:0x241a12,roughness:0.85}),n);
+  const m4=new THREE.Matrix4();
+  enterableBuildings.forEach((b,i)=>{
+    b.doorIndex=i;
+    m4.identity();m4.setPosition(b.doorX,1.47,b.doorZ+0.03);
+    doorFrameInst.setMatrixAt(i,m4);
+    m4.identity();m4.setPosition(b.doorX,1.3,b.doorZ+0.1);
+    doorInst.setMatrixAt(i,m4);
+  });
+  scene.add(doorFrameInst);scene.add(doorInst);
+}
+function setInstVisible(inst,index,visible,restore){
+  if(!inst||index===undefined)return;
+  const m4=new THREE.Matrix4();
+  if(visible&&restore){m4.makeScale(restore.w,restore.h,restore.d);
+    m4.setPosition(restore.x,restore.y||0,restore.z);}
+  else{m4.makeScale(0.0001,0.0001,0.0001);m4.setPosition(0,-50,0);}
+  inst.setMatrixAt(index,m4);inst.instanceMatrix.needsUpdate=true;
+}
+function setBuildingExterior(b,visible){
+  if(b.inst)setInstVisible(b.inst,b.instIndex,visible,{x:b.x,z:b.z,w:b.w,h:b.h,d:b.d});
+  if(b.shopInst)setInstVisible(b.shopInst,b.shopIndex,visible,
+    {x:b.x,z:b.z,w:b.w+0.34,h:3.1,d:b.d+0.34});
+  if(b.plinthInst)setInstVisible(b.plinthInst,b.plinthIndex,visible,
+    {x:b.x,z:b.z,w:b.w+0.5,h:1.15,d:b.d+0.5});
+  if(b.mesh&&!b.keepExterior)b.mesh.visible=visible;
+  if(b.shopGlass)b.shopGlass.visible=visible;
+  // puerta instanciada: se oculta cuando el shell pone la suya articulada
+  setInstVisible(doorInst,b.doorIndex,visible,{x:b.doorX,z:b.doorZ+0.1,w:1,h:1,d:1,y:1.3});
+  setInstVisible(doorFrameInst,b.doorIndex,visible,{x:b.doorX,z:b.doorZ+0.03,w:1,h:1,d:1,y:1.47});
+}
+const INTERIOR_STYLE={
+  vivienda:{wall:0xf2e3ce,floor:0x9a6a44,accent:0x2a7fd8,npc:"ciudadano",label:"VIVIENDA"},
+  tienda:{wall:0xeef2f4,floor:0xb8c0c6,accent:0xff409f,npc:"comerciante",label:"TIENDA"},
+  bar:{wall:0x4a2c3a,floor:0x6e4530,accent:0xffb35c,npc:"comerciante",label:"BAR"},
+  restaurante:{wall:0xf2ddc0,floor:0x8a5a3a,accent:0xe2574c,npc:"comerciante",label:"LA BRASA"},
+  oficina:{wall:0xdfe8f2,floor:0x7a8894,accent:0x19c8d8,npc:"ciudadano",label:"OFICINA"},
+  taller:{wall:0xb8c0c6,floor:0x5a6068,accent:0xffd23f,npc:"comerciante",label:"TALLER"},
+  comisaria:{wall:0xd8e4f2,floor:0x6a7a8a,accent:0x1a3a8f,npc:"comerciante",label:"COMISARÍA"},
+  hospital:{wall:0xf4fbf6,floor:0xcfe4da,accent:0x2e9e5b,npc:"comerciante",label:"HOSPITAL"},
+  discoteca:{wall:0x2a1440,floor:0x1c1030,accent:0xff409f,npc:"banda",label:"NEÓN"},
+  almacen:{wall:0xc7bfae,floor:0x8a8478,accent:0xf2a541,npc:"ciudadano",label:"ALMACÉN"},
+  hangar:{wall:0xb9c8d2,floor:0x7a8894,accent:0x19c8d8,npc:"ciudadano",label:"HANGAR"},
+  museo:{wall:0xf6efe2,floor:0xd8cbb2,accent:0x9b59d0,npc:"comerciante",label:"MUSEO"},
+  iglesia:{wall:0xf2ead8,floor:0xa89880,accent:0xd8b25a,npc:"ciudadano",label:"IGLESIA"}
+};
+let interiorNPCMesh=null;
+function buildInterior(b){
+  while(interiorGroup.children.length)interiorGroup.remove(interiorGroup.children[0]);
+  const st=INTERIOR_STYLE[b.type]||INTERIOR_STYLE.vivienda;
+  const patata=S.settings.patata;
+  const hw=b.w/2,hd=b.d/2,H=Math.max(b.h,3.6),ceilY=Math.min(3.6,H-0.25);
+  const furniture=[];
+  const addF=(x,z,w,d)=>furniture.push({x1:b.x+x-w/2,x2:b.x+x+w/2,z1:b.z+z-d/2,z2:b.z+z+d/2});
+  const bucket=b.h<11?0:b.h<24?1:b.h<45?2:3;
+  const facade=facadeMat(b.style||"estuco",bucket);
+  const wallM=intMat(st.wall,0.95),floorM=intMat(st.floor,0.85),
+        accentM=intMat(st.accent,0.7),darkM=intMat(0x2c2620,0.9),
+        whiteM=intMat(0xf6efe2,0.85),woodM=intMat(0x7a4a32,0.9);
+  // paredes exteriores con hueco de puerta real en la fachada sur
+  const t=0.32,doorW=b.doorW,doorH=2.6;
+  intBox(interiorGroup,b.x,H/2,b.z-hd+t/2,b.w,H,t,facade);              // norte
+  intBox(interiorGroup,b.x-hw+t/2,H/2,b.z,t,H,b.d,facade);              // oeste
+  intBox(interiorGroup,b.x+hw-t/2,H/2,b.z,t,H,b.d,facade);              // este
+  const sideW=(b.w-doorW)/2;
+  intBox(interiorGroup,b.x-hw+sideW/2,H/2,b.z+hd-t/2,sideW,H,t,facade); // sur izq
+  intBox(interiorGroup,b.x+hw-sideW/2,H/2,b.z+hd-t/2,sideW,H,t,facade); // sur der
+  intBox(interiorGroup,b.doorX,doorH+(H-doorH)/2,b.z+hd-t/2,doorW,H-doorH,t,facade); // dintel
+  // revestimiento interior planta baja
+  const lt=0.09;
+  intBox(interiorGroup,b.x,ceilY/2,b.z-hd+t+lt/2,b.w-0.5,ceilY,lt,wallM);
+  intBox(interiorGroup,b.x-hw+t+lt/2,ceilY/2,b.z,lt,ceilY,b.d-0.5,wallM);
+  intBox(interiorGroup,b.x+hw-t-lt/2,ceilY/2,b.z,lt,ceilY,b.d-0.5,wallM);
+  intBox(interiorGroup,b.x-hw+sideW/2,ceilY/2,b.z+hd-t-lt/2,sideW,ceilY,lt,wallM);
+  intBox(interiorGroup,b.x+hw-sideW/2,ceilY/2,b.z+hd-t-lt/2,sideW,ceilY,lt,wallM);
+  // suelo, techo de planta baja y luz
+  intBox(interiorGroup,b.x,0.03,b.z,b.w-0.4,0.06,b.d-0.4,floorM);
+  intBox(interiorGroup,b.x,ceilY+0.12,b.z,b.w-0.4,0.24,b.d-0.4,whiteM);
+  const lampCount=patata?1:3;
+  for(let i=0;i<lampCount;i++){
+    const lx=b.x+(i-(lampCount-1)/2)*Math.min(5,b.w/3);
+    intBox(interiorGroup,lx,ceilY-0.06,b.z,1.7,0.1,0.55,intMat(0xfff2d8,0.4,0xffdf9a));
+  }
+  const light=new THREE.PointLight(0xffe2b8,patata?0:55,Math.max(b.w,b.d)*1.5,1.7);
+  light.position.set(b.x,ceilY-0.5,b.z);interiorGroup.add(light);
+  // ventanas interiores emisivas en paredes laterales
+  if(!patata)for(const sd of[-1,1])for(let i=0;i<3;i++){
+    intBox(interiorGroup,b.x+sd*(hw-t-lt-0.03),2.05,b.z-hd+2.6+i*Math.max(2.4,(b.d-5)/2),
+      0.06,1.5,1.5,intMat(0xbfe0ea,0.25,0x5a7a8a));
+  }
+  // puerta articulada + marco + cartel de tipo
+  const frameM=intMat(0x241a12,0.85);
+  intBox(interiorGroup,b.doorX-doorW/2-0.09,doorH/2,b.doorZ+0.02,0.18,doorH+0.18,0.3,frameM);
+  intBox(interiorGroup,b.doorX+doorW/2+0.09,doorH/2,b.doorZ+0.02,0.18,doorH+0.18,0.3,frameM);
+  intBox(interiorGroup,b.doorX,doorH+0.09,b.doorZ+0.02,doorW+0.36,0.18,0.3,frameM);
+  const doorPivot=new THREE.Group();
+  doorPivot.position.set(b.doorX-doorW/2,0,b.doorZ-0.05);
+  const panel=intBox(doorPivot,doorW/2,doorH/2,0,doorW,doorH,0.09,intMat(0x5a3620,0.72));
+  intBox(doorPivot,doorW/2,1.78,0.06,doorW*0.62,0.85,0.04,intMat(0x9fc8d8,0.2,0x2a4a5a));
+  const handle=new THREE.Mesh(new THREE.SphereGeometry(0.07,9,8),
+    intMat(0xd8b25a,0.35));
+  handle.position.set(doorW-0.22,1.08,0.12);doorPivot.add(handle);
+  interiorGroup.add(doorPivot);
+  const sign=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(5.4,b.w*0.7),0.85),
+    new THREE.MeshBasicMaterial({map:signTex(b.sign||st.label,"#160b24","#ffd9ec")}));
+  sign.position.set(b.doorX,doorH+0.72,b.doorZ+0.24);interiorGroup.add(sign);
+  // mobiliario por tipo (pasillo central de la puerta libre)
+  const bx=off=>b.x+off,bz=off=>b.z+off;
+  const table=(x,z,w,d,mat)=>{intBox(interiorGroup,bx(x),0.55,bz(z),w,0.12,d,mat||woodM);
+    intBox(interiorGroup,bx(x),0.27,bz(z),w*0.82,0.54,d*0.82,darkM);addF(x,z,w*0.55,d*0.55);};
+  const shelf=(x,z,w,ry)=>{intBox(interiorGroup,bx(x),1.15,bz(z),w,2.3,0.5,woodM,ry);
+    for(let i=0;i<(patata?3:7);i++)
+      intBox(interiorGroup,bx(x)-w/2+0.5+i*(w-1)/6,1.15+((i%3)-1)*0.62,bz(z)+0.32,
+        0.34,0.5,0.24,intMat(pick([0xe2574c,0x2a7fd8,0xffd23f,0x2e9e5b,0xff9ecb]),0.8));
+    addF(x,z,w,0.7);};
+  const sofa=(x,z,ry)=>{intBox(interiorGroup,bx(x),0.5,bz(z),2.7,0.75,1.05,accentM,ry);
+    intBox(interiorGroup,bx(x),0.95,bz(z)-0.42,2.7,0.75,0.28,accentM,ry);addF(x,z,2.7,1.1);};
+  const counter=(x,z,w)=>{intBox(interiorGroup,bx(x),0.62,bz(z),w,1.24,1.15,woodM);
+    intBox(interiorGroup,bx(x),1.3,bz(z),w+0.25,0.1,1.35,whiteM);addF(x,z,w,1.2);};
+  const backZ=-hd+2.1,leftX=-hw+2.2,rightX=hw-2.2;
+  if(b.type==="vivienda"){
+    sofa(-hw*0.42,-hd*0.25);table(-hw*0.42,0.6,1.7,0.9);
+    intBox(interiorGroup,bx(rightX),0.42,bz(-hd*0.3),2.1,0.62,3.1,whiteM);addF(rightX,-hd*0.3,2.1,3.1);
+    intBox(interiorGroup,bx(rightX),0.82,bz(-hd*0.3-0.8),1.7,0.22,0.8,intMat(0xff9ecb,0.95));
+    shelf(leftX,backZ+0.4,3.4);table(hw*0.38,hd*0.42,2.2,1.2);
+    intBox(interiorGroup,bx(-hw*0.42),1.55,bz(-hd+0.75),2.5,1.45,0.1,intMat(0x101418,0.3,0x1a3a4a));
+  }else if(b.type==="tienda"||b.type==="museo"){
+    counter(0,backZ,Math.min(7,b.w*0.55));
+    shelf(leftX,-0.5,Math.min(5,b.d*0.42));shelf(rightX,-0.5,Math.min(5,b.d*0.42));
+    table(-hw*0.4,hd*0.38,2.6,1.3,whiteM);table(hw*0.4,hd*0.38,2.6,1.3,whiteM);
+  }else if(b.type==="bar"||b.type==="restaurante"){
+    counter(-hw*0.25,backZ,Math.min(8,b.w*0.6));shelf(-hw*0.25,backZ-1.15,Math.min(8,b.w*0.6));
+    for(const [tx,tz] of [[-hw*0.45,0.2],[hw*0.45,0.2],[-hw*0.45,hd*0.5],[hw*0.45,hd*0.5]]){
+      table(tx,tz,1.55,1.55,whiteM);
+      intBox(interiorGroup,bx(tx-1.15),0.48,bz(tz),0.55,0.95,0.55,accentM);
+      intBox(interiorGroup,bx(tx+1.15),0.48,bz(tz),0.55,0.95,0.55,accentM);
+    }
+  }else if(b.type==="oficina"){
+    for(const [tx,tz] of [[-hw*0.45,-hd*0.3],[hw*0.45,-hd*0.3],[-hw*0.45,hd*0.35],[hw*0.45,hd*0.35]]){
+      table(tx,tz,2.7,1.35,whiteM);
+      intBox(interiorGroup,bx(tx),1.12,bz(tz-0.25),0.95,0.62,0.08,intMat(0x101418,0.3,0x2a6a8a));
+      intBox(interiorGroup,bx(tx),0.5,bz(tz+1.05),0.62,1.0,0.62,darkM);
+    }
+    shelf(leftX,backZ+0.4,3.6);
+  }else if(b.type==="taller"||b.type==="hangar"||b.type==="almacen"){
+    table(leftX,-hd*0.25,3.2,1.2,darkM);shelf(rightX,-hd*0.25,Math.min(5,b.d*0.4));
+    for(let i=0;i<(patata?3:7);i++){
+      const cx=(i%2?hw*0.48:-hw*0.48),cz=-hd*0.45+Math.floor(i/2)*2.3;
+      intBox(interiorGroup,bx(cx),0.62,bz(cz),1.5,1.24,1.5,intMat(i%2?0xa9743f:0x8a5a30,0.95));
+      addF(cx,cz,1.5,1.5);
+    }
+    if(b.type==="taller"){
+      intBox(interiorGroup,bx(-2.1),1.5,bz(hd*0.32),0.35,3.0,0.35,accentM);
+      intBox(interiorGroup,bx(2.1),1.5,bz(hd*0.32),0.35,3.0,0.35,accentM);
+      addF(-2.1,hd*0.32,0.5,0.5);addF(2.1,hd*0.32,0.5,0.5);
+    }
+  }else if(b.type==="comisaria"){
+    counter(0,backZ,Math.min(8,b.w*0.6));
+    for(const sd of[-1,1]){
+      table(sd*hw*0.48,-hd*0.05,2.7,1.35,whiteM);
+      // celda con barrotes al fondo lateral
+      const cx=sd*(hw-2.0);
+      for(let i=0;i<7;i++)
+        intBox(interiorGroup,bx(cx-1.35+i*0.45),1.35,bz(-hd+1.15),0.07,2.7,0.07,darkM);
+      addF(cx,-hd+1.15,3.1,0.4);
+    }
+  }else if(b.type==="hospital"){
+    counter(0,backZ,Math.min(8,b.w*0.6));
+    for(const sd of[-1,1])for(let i=0;i<2;i++){
+      const bx2=sd*hw*0.5,bz2=-hd*0.18+i*3.4;
+      intBox(interiorGroup,bx(bx2),0.55,bz(bz2),1.25,0.65,2.9,whiteM);addF(bx2,bz2,1.25,2.9);
+      intBox(interiorGroup,bx(bx2),0.95,bz(bz2-1.05),1.0,0.2,0.65,accentM);
+    }
+  }else if(b.type==="discoteca"){
+    intBox(interiorGroup,b.x,0.09,b.z-hd*0.15,Math.min(9,b.w*0.55),0.08,Math.min(8,b.d*0.5),
+      intMat(0x3a1a5e,0.35,0x5e1a7a));
+    counter(-hw*0.35,backZ,Math.min(7,b.w*0.5));
+    table(hw*0.45,backZ,3.2,1.4,darkM);
+    const disco=new THREE.Mesh(new THREE.SphereGeometry(0.55,12,10),
+      intMat(0xd8e2ea,0.15,0x8a5aa8));
+    disco.position.set(b.x,ceilY-0.75,b.z-hd*0.15);interiorGroup.add(disco);
+    sofa(-hw*0.5,hd*0.45);sofa(hw*0.5,hd*0.45);
+  }else if(b.type==="iglesia"){
+    for(let r2=0;r2<4;r2++)for(const sd of[-1,1]){
+      table(sd*hw*0.42,-hd*0.35+r2*2.1,Math.min(4.2,b.w*0.34),0.85,woodM);
+    }
+    counter(0,backZ,3.4);
+  }
+  // NPC dentro con quien hablar
+  if(!interiorNPCMesh){
+    interiorNPCMesh=makePerson({skin:0xc98a5e,shirt:0xf4f6f8,pants:0x24304a,
+      hair:0x222222,longHair:true});
+    interiorNPCMesh.baseY=0;
+  }
+  if(charLib.ready&&!interiorNPCMesh.mixer){
+    interiorNPCMesh=swapPersonMesh(interiorNPCMesh,"ped-f3",null,1.68);
+    interiorNPCMesh.baseY=0;
+  }
+  const npcName=b.sign==="LA BRASA"?"Nora":pick(NPC_NAMES);
+  const npcPos=new THREE.Vector3(b.x+(b.type==="bar"||b.type==="restaurante"?-hw*0.25:hw*0.32),
+    0,b.z+backZ+1.55);
+  interiorNPCMesh.group.position.copy(npcPos);
+  interiorNPCMesh.group.rotation.y=0;
+  interiorNPCMesh.group.visible=true;
+  interiorGroup.add(interiorNPCMesh.group);
+  activeInterior={building:b,doorPivot,doorOpen:0,furniture,light,
+    npc:{name:npcName,archetype:st.npc,pos:npcPos,mesh:interiorNPCMesh,ped:null},
+    inside:false};
+  setBuildingExterior(b,false);
+}
+function deactivateInterior(){
+  if(!activeInterior)return;
+  setBuildingExterior(activeInterior.building,true);
+  if(interiorNPCMesh)interiorNPCMesh.group.visible=false;
+  while(interiorGroup.children.length)interiorGroup.remove(interiorGroup.children[0]);
+  activeInterior=null;
+}
+function updateInteriors(dt){
+  if(S.mode==="menu")return;
+  let nearest=null,nd=1e9;
+  for(const b of enterableBuildings){
+    const d=dist2d(b.doorX,b.doorZ,player.pos.x,player.pos.z);
+    if(d<nd){nd=d;nearest=b;}
+  }
+  const insideActive=activeInterior&&playerInsideBuilding(activeInterior.building);
+  if(activeInterior&&!insideActive&&(nd>24||(nearest&&nearest!==activeInterior.building&&nd<17)))
+    deactivateInterior();
+  if(!activeInterior&&nearest&&nd<19)buildInterior(nearest);
+  if(!activeInterior)return;
+  const b=activeInterior.building;
+  activeInterior.inside=playerInsideBuilding(b);
+  const doorD=dist2d(b.doorX,b.doorZ,player.pos.x,player.pos.z);
+  const target=(doorD<3.6||(activeInterior.inside&&doorD<4.2))?1:0;
+  activeInterior.doorOpen+=(target-activeInterior.doorOpen)*clamp(dt*5.5,0,1);
+  activeInterior.doorPivot.rotation.y=activeInterior.doorOpen*1.88;
+  // NPC interior: mira y gesticula si estás cerca
+  const npc=activeInterior.npc;
+  if(npc&&npc.mesh){
+    const d=dist2d(npc.pos.x,npc.pos.z,player.pos.x,player.pos.z);
+    if(d<6)npc.mesh.group.rotation.y=angleLerp(npc.mesh.group.rotation.y,
+      Math.atan2(player.pos.x-npc.pos.x,player.pos.z-npc.pos.z),clamp(dt*5,0,1));
+    npc.mesh.animState=d<4.5?"chat":"idle";
+    npc.mesh.baseY=0;
+    animatePerson(npc.mesh,0,dt);
+  }
+}
+
 /* ============================================================
    PERSONAJES — muñecos low-poly con extremidades animadas
    ============================================================ */
@@ -2367,9 +2742,36 @@ function animatePerson(p,speed,dt){
     if(act)act.timeScale=ts;
     p.mixer.update(dt);
     // gestos procedurales sobre huesos (tras el clip, aditivos)
-    const t=performance.now()/1000+(p.phase||0)*7;
+    const t=performance.now()/1000+(p.phase||0)*7; p._tiltX=0;p._tiltZ=0;
     if(p.bones){
-      if(p.animState==="chat"&&sp<0.4){
+      const act2=p.animState;
+      if(act2==="fear"||act2==="surrender"){
+        if(p.bones.RightArm)p.bones.RightArm.rotateX(-2.85+Math.sin(t*9)*0.08);
+        if(p.bones.LeftArm)p.bones.LeftArm.rotateX(-2.85-Math.sin(t*9)*0.08);
+        if(p.bones.RightForeArm)p.bones.RightForeArm.rotateX(-0.25);
+        if(p.bones.LeftForeArm)p.bones.LeftForeArm.rotateX(-0.25);
+        if(p.bones.Head)p.bones.Head.rotateX(0.18);
+      }else if(act2==="punch"||act2==="push"||act2==="pull"){
+        const k=Math.sin(clamp((p.actionT||0)/0.38,0,1)*Math.PI);
+        if(p.bones.RightArm)p.bones.RightArm.rotateX(-1.65*k);
+        if(p.bones.RightForeArm)p.bones.RightForeArm.rotateX(-0.15-1.1*(1-k));
+        if(p.bones.LeftArm)p.bones.LeftArm.rotateX(-0.7*k);
+        if(p.bones.Head)p.bones.Head.rotateY(0.25*k);
+        p._tiltX=0.22*k;
+      }else if(act2==="aim"||act2==="shoot"){
+        const recoil=act2==="shoot"?Math.sin(clamp((p.actionT||0)/0.22,0,1)*Math.PI)*0.22:0;
+        if(p.bones.RightArm)p.bones.RightArm.rotateX(-1.5+recoil);
+        if(p.bones.RightForeArm)p.bones.RightForeArm.rotateX(-0.08);
+        if(p.bones.LeftArm)p.bones.LeftArm.rotateX(-1.25+recoil*0.6);
+        if(p.bones.LeftForeArm)p.bones.LeftForeArm.rotateX(-0.55);
+        if(p.bones.Head)p.bones.Head.rotateX(0.06);
+        if(p.tilt)p.tilt.rotation.y=0.32;
+      }else if(act2==="hit"){
+        const k=Math.sin(clamp((p.actionT||0)/0.35,0,1)*Math.PI);
+        p._tiltX=-0.3*k;p._tiltZ=0.18*k;
+        if(p.bones.RightArm)p.bones.RightArm.rotateX(-0.9*k);
+        if(p.bones.LeftArm)p.bones.LeftArm.rotateX(-0.9*k);
+      }else if(p.animState==="chat"&&sp<0.4){
         if(p.bones.RightArm)p.bones.RightArm.rotateX(-0.55+Math.sin(t*2.6)*0.34);
         if(p.bones.RightForeArm)p.bones.RightForeArm.rotateX(-0.5+Math.cos(t*2.2)*0.3);
         if(p.bones.LeftArm)p.bones.LeftArm.rotateX(-0.3+Math.cos(t*2.1)*0.24);
@@ -2381,7 +2783,7 @@ function animatePerson(p,speed,dt){
         if(p.bones.Head)p.bones.Head.rotateY(Math.sin(t*0.45)*0.34); // mira alrededor
       }
     }
-    if(p.tilt){p.tilt.rotation.x=leanX+(p.crouching?0.52:0);p.tilt.rotation.z=p.leanZ;}
+    if(p.tilt){p.tilt.rotation.x=leanX+(p.crouching?0.52:0)+(p._tiltX||0);p.tilt.rotation.z=p.leanZ+(p._tiltZ||0);if(p.animState!=="aim"&&p.animState!=="shoot")p.tilt.rotation.y*=0.7;}
     p.group.position.y=p.baseY-(p.crouching?0.34:0);
     return;
   }
@@ -2394,7 +2796,20 @@ function animatePerson(p,speed,dt){
   p.legL.rotation.x=crouch?-1.15:sw;p.legR.rotation.x=crouch?-0.75:-sw;
   p.kneeL.rotation.x=crouch?1.7:Math.max(0,-Math.cos(p.phase))*amp*1.05+amp*0.05;
   p.kneeR.rotation.x=crouch?1.45:Math.max(0,Math.cos(p.phase))*amp*1.05+amp*0.05;
-  if(flee){
+  if(p.animState==="fear"||p.animState==="surrender"){
+    p.armL.rotation.x=-2.9;p.armR.rotation.x=-2.9;p.armL.rotation.z=0.45;p.armR.rotation.z=-0.45;
+    p.elL.rotation.x=-0.2;p.elR.rotation.x=-0.2;p.head.rotation.x=0.16;
+  }else if(p.animState==="punch"||p.animState==="push"||p.animState==="pull"){
+    const k=Math.sin(clamp((p.actionT||0)/0.38,0,1)*Math.PI);
+    p.armR.rotation.x=-1.7*k;p.elR.rotation.x=-0.1-1.2*(1-k);
+    p.armL.rotation.x=-0.7*k;p.torso.rotation.y=0.45*k;p.torso.rotation.x=0.22*k;
+  }else if(p.animState==="aim"||p.animState==="shoot"){
+    p.armR.rotation.x=-1.5;p.elR.rotation.x=-0.08;p.armL.rotation.x=-1.25;p.elL.rotation.x=-0.55;
+    p.torso.rotation.y=0.32;
+  }else if(p.animState==="hit"){
+    const k=Math.sin(clamp((p.actionT||0)/0.35,0,1)*Math.PI);
+    p.armL.rotation.x=-0.9*k;p.armR.rotation.x=-0.9*k;p.torso.rotation.x=-0.3*k;
+  }else if(flee){
     p.armL.rotation.x=-2.7+Math.sin(p.phase*2.2)*0.5;
     p.armR.rotation.x=-2.7-Math.sin(p.phase*2.2)*0.5;
     p.armL.rotation.z=0.5;p.armR.rotation.z=-0.5;
@@ -2586,8 +3001,8 @@ function makeRiggedPerson(bodyKey,skinName,height,tint){
     if(o.isMesh||o.isSkinnedMesh){
       o.castShadow=true;o.frustumCulled=false;
       if(o.material){o.material=o.material.clone();
-        o.material.roughness=Math.max(o.material.roughness||0.8,0.72);
-        o.material.envMapIntensity=0.32;
+        o.material.roughness=Math.max(o.material.roughness||0.8,0.58);
+        o.material.envMapIntensity=0.55;
         if(tint)o.material.color.multiply(new THREE.Color(tint));}
     }
   });
@@ -2657,6 +3072,7 @@ function swapAllCharacters(){
       female?pick(PED_MODELS_F):pick(PED_MODELS_M),null,
       rand(1.62,1.86),pick(tints));
     ped.mesh.baseY=0.16;
+    if(ped.archetype)refreshNPCVisual(ped);
   }
   // policía de uniforme y Nora, la camarera de La Brasa
   if(typeof officer==="undefined")return;
@@ -2676,6 +3092,12 @@ function swapAllCharacters(){
    ============================================================ */
 /* Marcas y modelos INVENTADOS de VICE STATE (diseño ficticio compuesto,
    estilo GTA: ningún coche ni logo real). */
+const NPC_NAMES=["Lucía","Hugo","Carmen","Diego","Nora","Pablo","Marta","Rubén","Alba","Sergio","Elena","Iván","Rosa","Óscar","Lidia","Marcos","Nerea","Adrián","Paula","Víctor"];
+const GANGS=[
+  {name:"Los del Neón",color:0xff409f,css:"#ff409f",x:PLACES.discoteca.x,z:PLACES.discoteca.z,r:95},
+  {name:"Marea Sur",color:0x19c8a8,css:"#19c8a8",x:PLACES.puerto.x,z:PLACES.puerto.z,r:150},
+  {name:"Meseta Crew",color:0xffd23f,css:"#ffd23f",x:-150,z:130,r:105}
+];
 const CAR_TYPES={
   deportivo:{name:"Velmara Falco GT",brand:"VELMARA",model:"coupe",len:4.4,wid:1.95,h:0.62,cabinH:0.52,top:52,accel:21,brake:30,grip:2.6,price:0},
   berlina:  {name:"Nortea Meseta 300",brand:"NORTEA",model:"sedan",len:4.7,wid:1.9,h:0.72,cabinH:0.6,top:40,accel:14,brake:26,grip:2.2},
@@ -3086,6 +3508,17 @@ function makeModelCarMesh(type,color){
       new THREE.MeshBasicMaterial({map:signTex("TAXI","#ffd23f","#16181c")}));
     sign.position.set(0,1.62,-0.15);g.add(sign);
   }
+  // puerta del conductor articulada (robo de coche v0.5): panel fino sobre el lateral
+  const doorPivot=new THREE.Group();
+  doorPivot.position.set(-t.wid/2-0.015,0.82,0.68);
+  const doorPaint=paint?paint.clone():new THREE.MeshStandardMaterial({color:paintColor,roughness:0.32,metalness:0.45,envMap:window.__envTex,envMapIntensity:1.4});
+  const doorPanel=new THREE.Mesh(new THREE.BoxGeometry(0.055,0.74,1.18),doorPaint);
+  doorPanel.position.set(0,-0.1,-0.59);doorPanel.castShadow=true;doorPivot.add(doorPanel);
+  const doorGlass=new THREE.Mesh(new THREE.BoxGeometry(0.045,0.42,1.02),glassMat);
+  doorGlass.position.set(0,0.48,-0.56);doorPivot.add(doorGlass);
+  const doorHandle=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.05,0.26),chromeMat);
+  doorHandle.position.set(-0.05,0.16,-1.0);doorPivot.add(doorHandle);
+  g.add(doorPivot);g.userData.doorPivot=doorPivot;
   addBlob(g,t.wid+0.7,t.len+0.7,0.03);
   if(optics){optics.emissive=new THREE.Color(0xffe9bb);optics.emissiveIntensity=0.25;}
   g.userData.headMat=optics;g.userData.tailMat=optics;
@@ -3100,7 +3533,8 @@ function swapAllCars(){
     if(!built)continue;
     scene.remove(car.mesh);
     car.mesh=built.group;car.wheels=built.wheels;car.paint=built.paint;
-    car.door=null;car.headMat=built.group.userData.headMat;
+    car.door=built.group.userData.doorPivot||null;car.headMat=built.group.userData.headMat;
+    if(car.driverArchetype)addDriverVisual(car);
     car.tailMat=built.group.userData.tailMat;
     car.mesh.position.copy(car.pos);car.mesh.rotation.y=car.heading;
     scene.add(car.mesh);
@@ -3114,7 +3548,16 @@ function spawnCar(type,x,z,heading,color,opts){
   const car={id:carIdSeq++,type,color,pos:new THREE.Vector3(x,0,z),heading:heading||0,
     speed:0,steer:0,health:100,mesh:built.group,wheels:built.wheels,paint:built.paint,
     role:opts.role||"parked",door:built.group.userData.doorPivot||null,doorOpen:0,prevSpeed:0,headMat:built.group.userData.headMat,tailMat:built.group.userData.tailMat,braking:false,
-    ai:null,smokeT:0,owned:!!opts.owned,missionTag:opts.missionTag||null};
+    ai:null,smokeT:0,owned:!!opts.owned,missionTag:opts.missionTag||null,
+    driverArchetype:opts.driverArchetype||null,driverName:opts.driverName||null,
+    carjacking:false,driverMesh:null};
+  if(!car.driverArchetype&&!car.owned&&!car.missionTag&&car.type!=="moto"&&
+     (car.role==="traffic"||(car.role==="parked"&&Math.random()<0.3))){
+    const roll=Math.random();
+    car.driverArchetype=roll<0.58?"ciudadano":roll<0.78?"valiente":roll<0.92?"banda":"comerciante";
+    car.driverName=pick(NPC_NAMES);
+  }
+  if(car.driverArchetype)addDriverVisual(car);
   car.mesh.position.copy(car.pos); car.mesh.rotation.y=car.heading;
   scene.add(car.mesh); cars.push(car);
   return car;
@@ -3148,6 +3591,32 @@ function updateHeadlight(night){
   headCone.rotation.order="YXZ";
   headCone.rotation.y=car.heading;
   headCone.rotation.x=-Math.PI/2+0.05;
+}
+
+/* Conductor visible sentado (v0.5): torso y cabeza tras el cristal */
+function addDriverVisual(car){
+  if(car.driverMesh||car.type==="moto")return;
+  const g=new THREE.Group();
+  const shirtCol=car.driverArchetype==="banda"?0xff409f:pick([0x2a7fd8,0xf4f6f8,0xffd23f,0x2e9e5b,0xff7a45]);
+  const torso=new THREE.Mesh(new THREE.CapsuleGeometry(0.21,0.34,4,9),
+    new THREE.MeshStandardMaterial({color:shirtCol,roughness:0.9}));
+  torso.scale.set(1.15,1,0.72);torso.position.y=0.32;g.add(torso);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.145,13,11),
+    new THREE.MeshStandardMaterial({color:pick([0xf2c49b,0xc98a5e,0x8a5a3a]),roughness:0.65}));
+  head.scale.set(0.92,1.08,0.98);head.position.y=0.78;g.add(head);
+  const hair=new THREE.Mesh(new THREE.SphereGeometry(0.152,13,9,0,Math.PI*2,0,Math.PI*0.55),
+    new THREE.MeshStandardMaterial({color:pick([0x1c1410,0x4a2c14,0xd8b25a]),roughness:0.9}));
+  hair.position.set(0,0.8,-0.012);hair.rotation.x=-0.16;g.add(hair);
+  if(car.driverArchetype==="banda"){
+    const band=new THREE.Mesh(new THREE.TorusGeometry(0.15,0.035,7,16),
+      new THREE.MeshStandardMaterial({color:0xff409f,roughness:0.8}));
+    band.rotation.x=Math.PI/2-0.25;band.position.y=0.86;g.add(band);
+  }
+  g.position.set(-0.38,0.62,0.12);
+  car.mesh.add(g);car.driverMesh=g;
+}
+function removeDriverVisual(car){
+  if(car.driverMesh){car.mesh.remove(car.driverMesh);car.driverMesh=null;}
 }
 
 /* Coches aparcados repartidos por la ciudad */
@@ -3228,7 +3697,7 @@ function updateTraffic(dt){
   while(trafficCars.length<want)trafficCars.push(makeTrafficCar());
   while(trafficCars.length>want){const c=trafficCars.pop();if(c!==player.car)removeCar(c);}
   for(const car of trafficCars){
-    if(car===player.car||car.role!=="traffic")continue;
+    if(car===player.car||car.role!=="traffic"||car.carjacking)continue;
     const dPlayer=dist2d(car.pos.x,car.pos.z,player.pos.x,player.pos.z);
     if(dPlayer>520){ // reciclar cerca del jugador
       const fresh=makeTrafficCar();
@@ -3335,6 +3804,58 @@ function updateSmoke(dt){
 /* ---------- Peatones ---------- */
 const peds=[];
 const PED_SKINS=[0xf2c49b,0xc98a5e,0x8a5a3a,0x6e4530];
+let npcSeq=1;
+function gangAt(x,z){
+  let best=null,bd=1e9;
+  for(const g of GANGS){const d=dist2d(x,z,g.x,g.z);if(d<g.r&&d<bd){bd=d;best=g;}}
+  return best;
+}
+function assignNPC(ped,force){
+  const gang=gangAt(ped.pos.x,ped.pos.z);
+  let arch=force;
+  if(!arch){
+    const cycle=ped.id%10;
+    if(cycle===4||cycle===6)arch=gang?"banda":"valiente";
+    else if(cycle===2||cycle===9)arch="valiente";
+    else if(cycle===3||cycle===8)arch="comerciante";
+    else arch="ciudadano";
+    if(gang&&cycle===0)arch="banda";
+  }
+  ped.archetype=arch;
+  ped.gang=arch==="banda"?(gang||GANGS[ped.id%GANGS.length]):null;
+  ped.name=ped.name||pick(NPC_NAMES);
+  ped.health=100;ped.armed=arch==="banda"&&Math.random()<0.5;
+  ped.hostileT=0;ped.fearT=0;ped.callT=0;ped.punchCd=0;ped.shootCd=rand(0.4,1.2);
+  ped.looted=false;ped.shots=0;ped.nearMissCd=0;ped.talked=false;
+  refreshNPCVisual(ped);
+  return ped;
+}
+function refreshNPCVisual(ped){
+  if(!ped.mesh||!ped.mesh.group)return;
+  if(ped.marker&&ped.marker.parent)ped.marker.parent.remove(ped.marker);
+  const g=new THREE.Group();
+  if(ped.archetype==="banda"&&ped.gang){
+    const band=new THREE.Mesh(new THREE.TorusGeometry(0.16,0.038,7,18),
+      new THREE.MeshStandardMaterial({color:ped.gang.color,roughness:0.8}));
+    band.rotation.x=Math.PI/2-0.22;band.position.y=1.82;g.add(band);
+    const arm=new THREE.Mesh(new THREE.TorusGeometry(0.085,0.03,6,14),
+      band.material);
+    arm.position.set(0.31,1.34,0);arm.rotation.z=0.25;g.add(arm);
+  }
+  if(ped.archetype==="comerciante"){
+    const badge=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.1,0.02),
+      new THREE.MeshStandardMaterial({color:0xffd23f,roughness:0.5,emissive:0x664d00,emissiveIntensity:0.4}));
+    badge.position.set(0.14,1.38,0.24);g.add(badge);
+  }
+  const gun=new THREE.Group();
+  const gunBody=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.13,0.36),
+    new THREE.MeshStandardMaterial({color:0x14181e,roughness:0.35,metalness:0.65}));
+  gun.add(gunBody);
+  const muzzle=addGlow(0,0.02,0.32,0.85,0xffc46b,0,gun);
+  gun.position.set(0.34,1.28,0.34);gun.visible=false;g.add(gun);
+  ped.gunMesh=gun;ped.muzzle=muzzle;
+  ped.marker=g;ped.mesh.group.add(g);
+}
 function makePed(){
   const mesh=makePerson({skin:pick(PED_SKINS),
     shirt:pick([0xff5d73,0xffd23f,0x19c8d8,0xf4f6f8,0x7dffb0,0xff9ecb,0x2a7fd8,0xff7a45]),
@@ -3344,16 +3865,18 @@ function makePed(){
     backpack:Math.random()<0.22?pick([0xe2574c,0x2a7fd8,0x2e9e5b]):null,
     shoes:pick([0xf4f6f8,0x22262c,0xff5d73,0x19c8d8])});
   mesh.baseY=0.16;scene.add(mesh.group);
-  const ped={mesh,pos:new THREE.Vector3(),heading:rand(0,6.28),speed:rand(1.1,1.7),
-             state:"walk",timer:rand(2,7),down:0,home:null,
-             temperament:((peds.length*37)%100)/100}; // <0.42 graba, <0.78 mira, resto huye
+  const ped={id:npcSeq++,mesh,pos:new THREE.Vector3(),heading:rand(0,6.28),speed:rand(1.1,1.7),
+             state:"walk",timer:rand(2,7),down:0,home:null,name:pick(NPC_NAMES),
+             temperament:((peds.length*37)%100)/100};
   respawnPed(ped,true);
+  assignNPC(ped);
   if(charLib.ready){
     const female=Math.random()<0.45;
     ped.mesh=swapPersonMesh(ped.mesh,
       female?pick(PED_MODELS_F):pick(PED_MODELS_M),null,rand(1.62,1.86),
       pick([null,null,0xd8e2ea,0xf2d8b8,0xcfe8d8,0xe8d8f2]));
     ped.mesh.baseY=0.16;
+    refreshNPCVisual(ped);
   }
   peds.push(ped); return ped;
 }
@@ -3372,37 +3895,203 @@ function respawnPed(ped,anywhere){
     }
     const d=dist2d(x,z,player.pos.x,player.pos.z);
     if(anywhere||(d>26&&d<150)){ped.pos.set(x,0,z);ped.down=0;ped.state="walk";
-      ped.mesh.animState="walk";ped.mesh.group.rotation.x=0;return;}
+      ped.mesh.animState="walk";ped.mesh.group.rotation.x=0;
+      if(ped.archetype&&!ped.keepArchetype)assignNPC(ped);
+      return;}
   }
   ped.pos.set(city.x+14,0,city.z+14);
+}
+/* --- Reacciones y combate NPC (v0.5) --- */
+const tracers=[];
+function spawnTracer(x1,y1,z1,x2,y2,z2){
+  const geo=new THREE.BufferGeometry().setFromPoints(
+    [new THREE.Vector3(x1,y1,z1),new THREE.Vector3(x2,y2,z2)]);
+  const line=new THREE.Line(geo,new THREE.LineBasicMaterial({color:0xffd98a,transparent:true,opacity:0.95}));
+  scene.add(line);tracers.push({line,life:0.09});
+}
+function updateTracers(dt){
+  for(let i=tracers.length-1;i>=0;i--){
+    tracers[i].life-=dt;
+    tracers[i].line.material.opacity=Math.max(0,tracers[i].life/0.09);
+    if(tracers[i].life<=0){scene.remove(tracers[i].line);tracers[i].line.geometry.dispose();tracers.splice(i,1);}
+  }
+}
+function npcShoot(ped){
+  ped.shots++;S.shotsFired++;
+  ped.state="shoot";ped.mesh.animState="shoot";ped.mesh.actionT=0;
+  if(ped.gunMesh)ped.gunMesh.visible=true;
+  if(ped.muzzle)ped.muzzle.material.opacity=0.95;
+  shotSound();
+  const sx=ped.pos.x+Math.sin(ped.heading)*0.55,sz=ped.pos.z+Math.cos(ped.heading)*0.55;
+  const d=dist2d(ped.pos.x,ped.pos.z,player.pos.x,player.pos.z);
+  const hitChance=clamp(0.72-d*0.016-(player.speed>5?0.18:0)-(player.crouch?0.16:0),0.14,0.72);
+  const hit=Math.random()<hitChance&&!player.car;
+  const tx=player.pos.x+rand(-0.7,0.7),tz=player.pos.z+rand(-0.7,0.7);
+  spawnTracer(sx,1.42,sz,hit?player.pos.x:tx,1.25,hit?player.pos.z:tz);
+  if(hit)damagePlayer(rand(5,11));
+  else if(player.car&&Math.random()<0.5)damageCar(player.car,4);
+  alarmWitnesses(ped.pos.x,ped.pos.z,"shot",ped);
+}
+function makeHostile(ped,secs){
+  if(ped.down>0)return;
+  ped.hostileT=Math.max(ped.hostileT||0,secs||14);
+  ped.state=ped.armed?"aim":"fight";
+  ped.mesh.animState=ped.armed?"aim":"run";
+}
+function alarmWitnesses(x,z,kind,victim){
+  for(const ped of peds){
+    if(ped===victim||ped.down>0)continue;
+    const d=dist2d(ped.pos.x,ped.pos.z,x,z);
+    const radius=kind==="shot"?58:36;
+    if(d>radius)continue;
+    if(ped.archetype==="banda"){
+      const gangVictim=victim&&victim.archetype==="banda"&&victim.gang&&ped.gang&&victim.gang.name===ped.gang.name;
+      const inTerritory=ped.gang&&dist2d(x,z,ped.gang.x,ped.gang.z)<ped.gang.r;
+      if((gangVictim||inTerritory)&&(kind==="assault"||kind==="carjack"||kind==="shot")&&S.gangPeaceT<=0)
+        makeHostile(ped,16);
+      else if(kind==="shot"&&d<18)makeHostile(ped,10);
+      continue;
+    }
+    if(ped.archetype==="valiente"&&d<15&&(kind==="assault"||kind==="carjack")){
+      makeHostile(ped,12);continue;
+    }
+    // ciudadano / comerciante: graba, mira, huye y llama a la policía
+    if(kind==="shot"||d<9){ped.state="flee";ped.mesh.animState="flee";ped.fearT=4;
+      ped.heading=Math.atan2(ped.pos.x-x,ped.pos.z-z);}
+    else if(ped.temperament<0.52){ped.state="film";ped.mesh.animState="film";
+      ped.heading=Math.atan2(x-ped.pos.x,z-ped.pos.z);ped.timer=Math.max(ped.timer,3);}
+    else if(ped.temperament<0.8){ped.state="watch";ped.mesh.animState="watch";
+      ped.heading=Math.atan2(x-ped.pos.x,z-ped.pos.z);ped.timer=Math.max(ped.timer,2.5);}
+    else{ped.state="flee";ped.mesh.animState="flee";ped.fearT=3.5;
+      ped.heading=Math.atan2(ped.pos.x-x,ped.pos.z-z);}
+    if(kind==="assault"||kind==="carjack"||kind==="shot")
+      ped.callT=Math.max(ped.callT||0,rand(2.2,4));
+  }
+}
+function damageNPC(ped,n,cause){
+  if(!ped||ped.down>0)return;
+  ped.health-=n;
+  ped.mesh.animState="hit";ped.mesh.actionT=0;
+  punchSound();
+  const away=Math.atan2(ped.pos.x-player.pos.x,ped.pos.z-player.pos.z);
+  ped.pos.x+=Math.sin(away)*0.55;ped.pos.z+=Math.cos(away)*0.55;
+  if(ped.health<=0){
+    ped.down=ped.archetype==="banda"?9:7;ped.state="down";ped.hostileT=0;
+    if(!ped.looted){ped.looted=true;const loot=randi(8,42);S.money+=loot;
+      toast(ped.name+" cae · +$"+loot);updateHUD();}
+    alarmWitnesses(ped.pos.x,ped.pos.z,"assault",ped);
+    return;
+  }
+  if(ped.archetype==="banda"||ped.archetype==="valiente"){
+    makeHostile(ped,16);
+    subtitle(ped.name,ped.archetype==="banda"?"¡Te has metido con la banda equivocada!":"¡Eh! ¡Eso no se hace!",2.6);
+  }else{
+    ped.state="flee";ped.mesh.animState="flee";ped.fearT=5;ped.callT=2.5;
+    ped.heading=away;
+    subtitle(ped.name,"¡Socorro! ¡Que alguien llame a la policía!",2.6);
+  }
+  alarmWitnesses(ped.pos.x,ped.pos.z,"assault",ped);
 }
 function updatePeds(dt){
   const want=q().peds;
   while(peds.length<want)makePed();
   while(peds.length>want){const p=peds.pop();scene.remove(p.mesh.group);}
+  S.gangPeaceT=Math.max(0,S.gangPeaceT-dt);
+  updateTracers(dt);
   for(const ped of peds){
+    if(ped.mesh.actionT!==undefined)ped.mesh.actionT+=dt;
+    if(ped.muzzle&&ped.muzzle.material.opacity>0)
+      ped.muzzle.material.opacity=Math.max(0,ped.muzzle.material.opacity-dt*9);
     if(ped.down>0){
       ped.down-=dt;
-      ped.mesh.group.rotation.x=-Math.PI/2*0.92;
+      const k=clamp(1-ped.down/0.7,0,1);
+      ped.mesh.group.rotation.x=-Math.PI/2*0.92*Math.min(1,k+0.35);
       ped.mesh.group.position.set(ped.pos.x,0.25,ped.pos.z);
-      if(ped.down<=0)respawnPed(ped,false);
+      if(ped.gunMesh)ped.gunMesh.visible=false;
+      if(ped.down<=0){ped.mesh.group.rotation.x=0;ped.health=100;respawnPed(ped,false);}
       continue;
     }
+    ped.mesh.group.rotation.x=0;
     const dPlayer=dist2d(ped.pos.x,ped.pos.z,player.pos.x,player.pos.z);
-    if(dPlayer>175){respawnPed(ped,false);continue;} // streaming: peatones cerca del jugador
-    ped.timer-=dt;
-    // peligro: coche rápido cerca o policía persiguiendo
+    if(dPlayer>175&&ped.hostileT<=0&&(!dialogue||dialogue.ped!==ped)){respawnPed(ped,false);continue;}
+    ped.timer-=dt;ped.punchCd-=dt;ped.shootCd-=dt;ped.nearMissCd-=dt;
+    ped.fearT=Math.max(0,(ped.fearT||0)-dt);
+    if(ped.callT>0){
+      ped.callT-=dt;
+      if(ped.callT<=0&&S.playTime-S.lastCrime<14&&S.stars<5){
+        addStars(1,"Un testigo ha llamado a la policía.");
+        ped.state="film";ped.mesh.animState="film";
+      }
+    }
+    // hablando contigo: se queda, te mira y gesticula
+    if(dialogue&&dialogue.ped===ped){
+      ped.heading=angleLerp(ped.heading,Math.atan2(player.pos.x-ped.pos.x,player.pos.z-ped.pos.z),clamp(dt*6,0,1));
+      ped.state="talk";ped.mesh.animState="chat";
+      ped.mesh.group.position.copy(ped.pos);ped.mesh.group.rotation.y=ped.heading;
+      animatePerson(ped.mesh,0,dt);continue;
+    }
+    // hostil: pelea a puños o dispara según arquetipo
+    if(ped.hostileT>0){
+      ped.hostileT-=dt;
+      ped.heading=angleLerp(ped.heading,Math.atan2(player.pos.x-ped.pos.x,player.pos.z-ped.pos.z),clamp(dt*7,0,1));
+      let speed=0;
+      if(ped.armed&&dPlayer>7){
+        ped.state=dPlayer>26?"fight":"aim";
+        ped.mesh.animState=dPlayer>26?"run":"aim";
+        if(ped.gunMesh)ped.gunMesh.visible=true;
+        if(dPlayer>24)speed=4.9;
+        else if(dPlayer<9){ // busca distancia/cobertura lateral
+          ped.pos.x+=Math.cos(ped.heading)*dt*1.7;ped.pos.z-=Math.sin(ped.heading)*dt*1.7;
+        }
+        if(dPlayer<30&&ped.shootCd<=0&&S.mode!=="menu"){
+          npcShoot(ped);ped.shootCd=rand(0.85,1.6);
+        }
+      }else{
+        ped.state="fight";ped.mesh.animState=dPlayer>1.65?"run":"punch";
+        if(ped.gunMesh)ped.gunMesh.visible=!!ped.armed;
+        if(dPlayer>1.55)speed=5.0;
+        else if(ped.punchCd<=0&&S.mode!=="menu"){
+          ped.mesh.animState="punch";ped.mesh.actionT=0;ped.punchCd=rand(0.85,1.25);
+          punchSound();
+          if(!player.car){
+            damagePlayer(ped.archetype==="banda"?rand(7,12):rand(5,9));
+            player.vel.x+=Math.sin(ped.heading)*3.2;player.vel.z+=Math.cos(ped.heading)*3.2;
+            shake=Math.max(shake,0.28);
+          }else damageCar(player.car,3);
+        }
+      }
+      if(speed>0){
+        ped.pos.x+=Math.sin(ped.heading)*speed*dt;
+        ped.pos.z+=Math.cos(ped.heading)*speed*dt;
+        collideCircle(ped.pos,0.42,0);
+      }
+      ped.mesh.baseY=0.16;ped.mesh.group.position.copy(ped.pos);
+      ped.mesh.group.rotation.y=ped.heading;
+      animatePerson(ped.mesh,speed,dt);
+      if(ped.hostileT<=0){ped.state="walk";ped.timer=rand(2,5);
+        if(ped.gunMesh)ped.gunMesh.visible=false;}
+      continue;
+    }
+    if(ped.gunMesh)ped.gunMesh.visible=false;
+    // peligro: coche rápido cerca (casi atropello) o policía persiguiendo
     let danger=null;
     for(const c of cars){
       if(Math.abs(c.speed)>7&&dist2d(c.pos.x,c.pos.z,ped.pos.x,ped.pos.z)<8){danger=c;break;}
     }
     let speed=ped.speed;
-    // reacciones v0.3: con búsqueda policial o jaleo cerca, graban/miran/huyen
     const policeNear=policeCars.some(c=>dist2d(c.pos.x,c.pos.z,ped.pos.x,ped.pos.z)<42);
     const drama=(S.stars>=2||(policeNear&&S.stars>=1))&&dPlayer<62;
     if(danger){
       ped.heading=Math.atan2(ped.pos.x-danger.pos.x,ped.pos.z-danger.pos.z);
-      speed=4.6; ped.state="flee"; ped.mesh.animState="flee";
+      speed=4.6; ped.state="flee"; ped.mesh.animState="flee";ped.fearT=2.5;
+      if(danger===player.car&&Math.abs(danger.speed)>13&&ped.nearMissCd<=0){
+        ped.nearMissCd=7;
+        subtitle(ped.name,ped.archetype==="banda"?"¡Cuidado con ese coche, idiota!":"¡Eh! ¡Casi me atropellas!",2.2);
+        if(ped.archetype==="banda"&&S.gangPeaceT<=0&&Math.random()<0.45)makeHostile(ped,10);
+        else if(ped.temperament<0.45){ped.state="film";ped.mesh.animState="film";ped.callT=3.2;}
+      }
+    }else if(ped.fearT>0){
+      ped.state="flee";ped.mesh.animState="flee";speed=4.5;
     }else if(drama&&dPlayer>7){
       ped.heading=Math.atan2(player.pos.x-ped.pos.x,player.pos.z-ped.pos.z);
       ped.state=ped.temperament<0.42?"film":ped.temperament<0.78?"watch":"flee";
@@ -3416,7 +4105,7 @@ function updatePeds(dt){
       ped.timer=rand(3,9);
       const r=Math.random();
       if(r<0.18){
-        const other=peds.find(o=>o!==ped&&o.state==="walk"&&o.down<=0&&
+        const other=peds.find(o=>o!==ped&&o.state==="walk"&&o.down<=0&&o.hostileT<=0&&
           dist2d(o.pos.x,o.pos.z,ped.pos.x,ped.pos.z)<26);
         if(other){
           ped.state="chat";other.state="chat";
@@ -3428,14 +4117,13 @@ function updatePeds(dt){
       }
       else if(r<0.32)ped.state="idle";
       else{ped.state="walk";
-        // seguir aceras: girar en múltiplos de 90°
         ped.heading=Math.round(ped.heading/(Math.PI/2))*(Math.PI/2)+(Math.random()<0.4?(Math.random()<.5?1:-1)*Math.PI/2:0);
       }
     }
-    if(ped.state==="chat"||ped.state==="film"||ped.state==="watch"){
+    if(ped.state==="chat"||ped.state==="film"||ped.state==="watch"||ped.state==="talk"){
       ped.mesh.group.position.copy(ped.pos);
       ped.mesh.group.rotation.y=ped.heading;
-      ped.mesh.animState=ped.state;
+      ped.mesh.animState=ped.state==="talk"?"chat":ped.state;
       animatePerson(ped.mesh,0,dt);
     }else if(ped.state!=="idle"){
       if(ped.state!=="flee")ped.mesh.animState="walk";
@@ -3456,8 +4144,8 @@ function updatePeds(dt){
     // atropello
     for(const c of cars){
       if(Math.abs(c.speed)>3.5&&dist2d(c.pos.x,c.pos.z,ped.pos.x,ped.pos.z)<1.7){
-        ped.down=7; thud(0.4);
-        if(c===player.car){addStars(1,"¡Has atropellado a un peatón!");damagePlayer(0);}
+        ped.down=7;ped.health=0; thud(0.4);
+        if(c===player.car){addStars(1,"¡Has atropellado a un peatón!");alarmWitnesses(ped.pos.x,ped.pos.z,"assault",ped);}
         break;
       }
     }
@@ -3467,7 +4155,8 @@ function updatePeds(dt){
 /* ---------- Policía y búsqueda ---------- */
 const officer=makePerson({skin:0xc98a5e,shirt:0x1a3a8f,pants:0x14264a,hair:0x1c1410,cap:0x1a3a8f,shades:true,scale:1.02});
 officer.group.visible=false;officer.baseY=0;scene.add(officer.group);
-const officerState={pos:new THREE.Vector3(),active:false};
+const officerState={pos:new THREE.Vector3(),active:false,name:"Agente Ruiz",archetype:"policia",
+  health:100,armed:true,shootCd:1.2,coverT:0,shots:0,heading:0};
 const policeCars=[];
 function addStars(n,reason){
   const before=S.stars;
@@ -3539,14 +4228,16 @@ function updatePolice(dt){
     // detención: patrulla encima y tú parado
     const mySpeed=player.car?Math.abs(player.car.speed):player.speed;
     const wrecked=player.car&&player.car.health<=2;
-    if(nearestD<8.5&&(mySpeed<2.2||wrecked)){
+    if(nearestD<8.5&&(mySpeed<2.2||wrecked)&&!(dialogue&&dialogue.kind==="policia")){
       S.bustTimer+=dt;
       showPrompt("¡La policía te está deteniendo! ¡Muévete!");
       if(S.bustTimer>2.6)busted();
     }else S.bustTimer=Math.max(0,S.bustTimer-dt*2);
   }else S.bustTimer=0;
   // agente a pie: baja de la patrulla cuando te está deteniendo
-  if(S.stars>0&&nearestD<16&&policeCars.length){
+  const officerNear=officerState.active&&
+    dist2d(officerState.pos.x,officerState.pos.z,player.pos.x,player.pos.z)<24;
+  if(S.stars>0&&(nearestD<16||officerNear)&&policeCars.length){
     const pc=policeCars[0];
     if(!officerState.active){
       officerState.active=true;officer.group.visible=true;
@@ -3555,11 +4246,30 @@ function updatePolice(dt){
     }
     const od=dist2d(officerState.pos.x,officerState.pos.z,player.pos.x,player.pos.z);
     const oh=Math.atan2(player.pos.x-officerState.pos.x,player.pos.z-officerState.pos.z);
-    if(od>2.4){
+    officerState.heading=oh;officerState.shootCd-=dt;officerState.coverT-=dt;
+    const playerSpeed=player.car?Math.abs(player.car.speed):player.speed;
+    if(dialogue&&dialogue.kind==="policia"){
+      officer.animState="chat";
+    }else if(S.stars>=3&&od>8&&od<34){
+      // cobertura: se agacha y se desplaza lateral entre disparos
+      if(officerState.coverT<-1.6)officerState.coverT=rand(1.2,2.2);
+      officer.animState=officerState.coverT>0?"crouch":"aim";
+      officerState.pos.x+=Math.cos(oh)*dt*(officerState.coverT>0?0.7:1.5);
+      officerState.pos.z-=Math.sin(oh)*dt*(officerState.coverT>0?0.7:1.5);
+      if(officerState.shootCd<=0&&playerSpeed>2.5){
+        officerState.shootCd=rand(1.1,1.9);officerState.shots++;S.shotsFired++;
+        officer.animState="shoot";officer.actionT=0;shotSound();
+        const hit=Math.random()<clamp(0.55-od*0.011-(player.crouch?0.15:0),0.12,0.55)&&!player.car;
+        spawnTracer(officerState.pos.x+Math.sin(oh)*0.55,1.42,officerState.pos.z+Math.cos(oh)*0.55,
+          player.pos.x+rand(-0.8,0.8),1.25,player.pos.z+rand(-0.8,0.8));
+        if(hit)damagePlayer(rand(5,10));
+        alarmWitnesses(officerState.pos.x,officerState.pos.z,"shot",null);
+      }
+    }else if(od>2.4){
       officerState.pos.x+=Math.sin(oh)*5.7*dt;
       officerState.pos.z+=Math.cos(oh)*5.7*dt;
       officer.animState="run";
-    }else officer.animState="chat"; // gesticula: «¡manos donde las vea!»
+    }else officer.animState=S.stars>=2?"aim":"chat"; // «¡manos donde las vea!»
     officer.group.position.copy(officerState.pos);
     officer.group.rotation.y=oh;
     animatePerson(officer,od>2.4?5.7:0,dt);
@@ -3574,6 +4284,7 @@ function updatePolice(dt){
   }
 }
 function busted(){
+  if(S.dialogueOpen)closeDialogue();
   const fine=Math.min(S.money,150+S.stars*120);
   S.money-=fine; S.stars=0; S.bustTimer=0;
   if(player.car)exitCar(true);
@@ -3633,14 +4344,24 @@ function handleKey(code){
   if(S.mode==="menu")return;
   if(code==="KeyM"&&!S.choiceOpen){toggleMap();return;}
   if((code==="KeyP"||code==="Escape")){
+    if(S.dialogueOpen){closeDialogue();return;}
     if(S.mapOpen){toggleMap(false);return;}
     if(S.choiceOpen)return;
     togglePause();return;
   }
   if(S.paused||S.mapOpen||S.choiceOpen)return;
+  if(S.dialogueOpen){
+    if(code==="Digit1")chooseDialogue(0);
+    else if(code==="Digit2")chooseDialogue(1);
+    else if(code==="Digit3")chooseDialogue(2);
+    else if(code==="Digit4")chooseDialogue(3);
+    else if(code==="KeyE"||code==="Escape")closeDialogue();
+    return;
+  }
   if(code==="Tab"){switchHero(otherHero().id);return;}
-  if(code==="KeyF")toggleCar();
+  if(code==="KeyF"){if(carjack)cancelCarjack();else toggleCar();}
   if(code==="KeyE")interact();
+  if(code==="KeyV")playerPunch();
   if(code==="KeyC"&&player.car){
     S.camMode=(S.camMode+1)%3;
     toast(["Cámara: tercera persona","Cámara: capó","Cámara: cinematográfica"][S.camMode]);
@@ -3673,18 +4394,21 @@ function toggleCar(){
   if(player.car){exitCar(false);return;}
   const car=nearestCar(4.2);
   if(!car)return;
-  enterCar(car);
+  if(car.driverArchetype&&!car.owned)startCarjack(car);
+  else enterCar(car);
 }
-function enterCar(car){
+function enterCar(car,opts){
+  opts=opts||{};
   player.car=car; S.mode="car";
   const wasTraffic=car.role==="traffic";
   if(car.role!=="player"){
     if(car.missionTag==="robar")addStars(2,"¡Están robando el Falco GT de Rocco!");
-    else if(wasTraffic)addStars(1,"¡Robo de vehículo en curso!");
+    else if(wasTraffic&&!opts.carjack)addStars(1,"¡Robo de vehículo en curso!");
     else if(!car.owned&&S.stars===0&&Math.random()<0.35)
       subtitle("Vecina","¡Eh! ¡Ese coche no es tuyo!",2.6);
   }
   car.role="player"; car.owned=true;
+  if(!opts.carjack&&car.driverArchetype){car.driverArchetype=null;removeDriverVisual(car);}
   car.doorTarget=1;setTimeout(()=>{car.doorTarget=0;},820);
   player.enterAnim=0.55;
   player.enterFrom={x:player.pos.x,z:player.pos.z};
@@ -3700,7 +4424,7 @@ function exitCar(forced){
   const car=player.car; if(!car)return;
   const side={x:Math.cos(car.heading),z:-Math.sin(car.heading)};
   player.pos.set(car.pos.x+side.x*2.2,0,car.pos.z+side.z*2.2);
-  collideCircle(player.pos,0.45,0);
+  collideCircle(player.pos,0.45,0,true);
   car.speed=0; player.car=null; S.mode="foot";
   car.doorTarget=1;setTimeout(()=>{car.doorTarget=0;},850);
   player.enterAnim=0.45;player.enterFrom={x:car.pos.x,z:car.pos.z};
@@ -3710,13 +4434,339 @@ function exitCar(forced){
   updateRadioTag(); updateHUD();
 }
 const PAINTS=[0xe23b3b,0x2a7fd8,0xffd23f,0x19c8a8,0xff409f,0xf2f2f2,0x22262c,0x9b59d0,0xff7a45,0x2e9e5b];
-function interact(){
-  // puerta del restaurante
-  if(S.mode==="foot"&&dist2d(player.pos.x,player.pos.z,PLACES.restaurante.x,PLACES.restaurante.z+11)<3.4){
-    enterInterior();return;
+
+/* ============================================================
+   HABLAR CON TODOS, COMBATE Y ROBO DE COCHE (v0.5)
+   ============================================================ */
+let dialogue=null; // {kind,ped,name,archetype,options}
+let carjack=null;  // {car,driver,t,phase,resist,witnessed}
+function nearestNPC(maxD){
+  if(officerState.active&&
+     dist2d(officerState.pos.x,officerState.pos.z,player.pos.x,player.pos.z)<(maxD||3.4))
+    return {kind:"policia",ped:null,name:officerState.name,archetype:"policia"};
+  let best=null,bd=maxD||3.4;
+  for(const ped of peds){
+    if(ped.down>0||ped.hostileT>0)continue;
+    const d=dist2d(ped.pos.x,ped.pos.z,player.pos.x,player.pos.z);
+    if(d<bd){bd=d;best={kind:"ped",ped,name:ped.name,archetype:ped.archetype};}
   }
-  if(S.mode==="interior"&&dist2d(player.pos.x,player.pos.z,0,INTERIOR.d/2-1.6)<3){
-    exitInterior();return;
+  if(officerState.active){
+    const d=dist2d(officerState.pos.x,officerState.pos.z,player.pos.x,player.pos.z);
+    if(d<bd){bd=d;best={kind:"policia",ped:null,name:officerState.name,archetype:"policia"};}
+  }
+  if(activeInterior&&activeInterior.npc){
+    const n=activeInterior.npc;
+    const d=dist2d(n.pos.x,n.pos.z,player.pos.x,player.pos.z);
+    if(d<bd)best={kind:"interior",ped:n.ped||null,name:n.name,archetype:n.archetype,interiorNpc:n};
+  }
+  return best;
+}
+function zoneLabel(){
+  const {city,dist}=nearestCity(player.pos.x,player.pos.z);
+  return dist<0?city.name:city.region;
+}
+function nearestPlaceInfo(){
+  let best=null,bd=1e9;
+  for(const k in PLACES){const pl=PLACES[k];
+    const d=dist2d(pl.x,pl.z,player.pos.x,player.pos.z);
+    if(d<bd){bd=d;best=pl;}}
+  const dir=Math.atan2(best.x-player.pos.x,best.z-player.pos.z);
+  const dirs=["sur","suroeste","oeste","noroeste","norte","noreste","este","sureste"];
+  const label=dirs[Math.round(((dir+Math.PI)/(Math.PI/4)))%8];
+  return best.name+" está a "+Math.round(bd)+" m hacia el "+label+".";
+}
+function renderDialogue(text,options){
+  if(!dialogue)return;
+  dialogue.options=options;
+  $("dialogueName").textContent=dialogue.name+" · "+
+    (dialogue.archetype==="banda"&&dialogue.ped&&dialogue.ped.gang?dialogue.ped.gang.name:dialogue.archetype);
+  $("dialogueText").textContent=text;
+  const box=$("dialogueOptions");box.innerHTML="";
+  options.forEach((opt,i)=>{
+    const b=document.createElement("button");b.className="dlgBtn";
+    b.innerHTML='<span class="key">'+(i+1)+"</span>"+opt.label;
+    b.addEventListener("click",()=>chooseDialogue(i));
+    box.appendChild(b);
+  });
+  $("dialogue").classList.remove("hidden");
+}
+function closeDialogue(){
+  dialogue=null;S.dialogueOpen=false;
+  $("dialogue").classList.add("hidden");
+}
+function dialogueOptions(){
+  const arch=dialogue.archetype,ped=dialogue.ped;
+  const bye={label:"Despedirse",fn:()=>{closeDialogue();
+    subtitle(dialogue?dialogue.name:"",arch==="banda"?"Anda con ojo por aquí.":"¡Nos vemos!",2.2);}};
+  if(arch==="policia"){
+    return [
+      {label:"¿Cómo va mi búsqueda?",fn:()=>{
+        renderDialogue(S.stars===0?"Estás limpio. Que siga así, ¿vale?":
+          "Tienes "+S.stars+" estrella"+(S.stars>1?"s":"")+". Si te entregas ahora, multa y a casa. Si corres, peor.",
+          dialogueOptions());}},
+      {label:S.stars>0?"Entregarme":"Preguntar por la comisaría",fn:()=>{
+        if(S.stars>0){closeDialogue();busted();}
+        else renderDialogue(nearestPlaceInfo()+" Y la comisaría está en Madrid, junto a Gran Vía.",dialogueOptions());}},
+      {label:"Ofrecer $200 de soborno",fn:()=>{
+        if(S.money<200){renderDialogue("No llevas ni para el café. Largo de aquí.",dialogueOptions());return;}
+        if(S.stars<=2&&Math.random()<0.55){S.money-=200;S.stars=Math.max(0,S.stars-1);updateHUD();
+          renderDialogue("…No he visto nada. Piérdete antes de que me arrepienta. (-$200)",dialogueOptions());}
+        else{S.money-=200;addStars(1,"¡Intento de soborno a un agente!");
+          renderDialogue("Sobornar a un agente. Muy listo. (-$200 y una estrella más)",dialogueOptions());}}},
+      bye];
+  }
+  if(arch==="banda"){
+    const gangName=ped&&ped.gang?ped.gang.name:"la banda";
+    return [
+      {label:"¿De quién es esta zona?",fn:()=>{
+        renderDialogue("Esta esquina es de "+gangName+". Aquí se respeta o se paga. Tú verás.",
+          dialogueOptions());}},
+      {label:"Pagar $50 por pasar tranquilo",fn:()=>{
+        if(S.money<50){renderDialogue("Sin pasta no hay trato. Vete antes de que me enfade.",dialogueOptions());return;}
+        S.money-=50;S.gangPeaceT=180;updateHUD();
+        for(const o of peds)if(o.archetype==="banda")o.hostileT=0;
+        renderDialogue("Trato hecho. "+gangName+" te deja en paz un rato. (-$50)",dialogueOptions());}},
+      {label:"Provocar",fn:()=>{
+        closeDialogue();
+        if(ped)makeHostile(ped,16);
+        alarmWitnesses(player.pos.x,player.pos.z,"assault",ped);
+        subtitle(dialogue?dialogue.name:gangName,"¡Has venido a buscar problemas!",2.6);}},
+      bye];
+  }
+  if(arch==="comerciante"){
+    return [
+      {label:"Comprar algo de comer ($15)",fn:()=>{
+        if(S.money<15){renderDialogue("Son 15. Sin dinero no hay comida, lo siento.",dialogueOptions());return;}
+        S.money-=15;S.health=clamp(S.health+35,0,100);updateHUD();jingle(true);
+        renderDialogue("Marchando. Come bien, que "+zoneLabel()+" desgasta. (+35 salud, -$15)",dialogueOptions());}},
+      {label:"¿Algún rumor por aquí?",fn:()=>{
+        if(!S.sideErrand){
+          S.sideErrand={x:PLACES.discoteca.x,z:PLACES.discoteca.z+16,reward:180,
+            label:"Lleva el paquete a la puerta del Neón (Madrid)"};
+          renderDialogue("Tengo un paquete para la puerta del Neón. Llévalo y te pago $180 al llegar. Sin preguntas.",
+            dialogueOptions());
+          toast("Encargo: "+S.sideErrand.label);
+        }else renderDialogue(nearestPlaceInfo()+" Y ojo con las bandas de noche.",dialogueOptions());}},
+      {label:"Preguntar por la zona",fn:()=>renderDialogue(nearestPlaceInfo(),dialogueOptions())},
+      bye];
+  }
+  // ciudadano / valiente
+  return [
+    {label:"Preguntar por la zona",fn:()=>{
+      let extra="";
+      if(ped&&!ped.talked&&Math.random()<0.4){ped.talked=true;const tip=randi(5,18);
+        S.money+=tip;updateHUD();extra=" Toma, por la conversación: $"+tip+".";}
+      renderDialogue(nearestPlaceInfo()+extra,dialogueOptions());}},
+    {label:"Pedir dinero",fn:()=>{
+      if(arch==="valiente"){
+        renderDialogue("¿Perdona? Trabajo todo el día para que vengas tú a pedirme. Ni un euro.",dialogueOptions());
+      }else if(Math.random()<0.45){const gift=randi(8,30);S.money+=gift;updateHUD();
+        renderDialogue("Vale, toma $"+gift+". Pero no se lo digas a nadie, ¿eh?",dialogueOptions());}
+      else{closeDialogue();if(ped){ped.state="flee";ped.mesh.animState="flee";ped.fearT=4;
+        ped.heading=Math.atan2(ped.pos.x-player.pos.x,ped.pos.z-player.pos.z);}
+        subtitle(ped?ped.name:"Vecino","¡Déjame en paz!",2.2);}}},
+    {label:"Amenazar",fn:()=>{
+      closeDialogue();
+      if(arch==="valiente"&&ped){makeHostile(ped,14);
+        subtitle(ped.name,"¿Amenazándome a mí? ¡Ven aquí!",2.6);}
+      else if(ped){ped.state="fear";ped.mesh.animState="fear";ped.fearT=2.2;ped.callT=2.6;
+        ped.timer=2.2;subtitle(ped.name,"¡Vale, vale! ¡No me hagas nada!",2.6);
+        setTimeout(()=>{if(ped.down<=0&&ped.hostileT<=0){ped.state="flee";ped.mesh.animState="flee";ped.fearT=4;}},900);}
+      alarmWitnesses(player.pos.x,player.pos.z,"assault",ped);}},
+    bye];
+}
+function openDialogue(npc){
+  dialogue=npc;S.dialogueOpen=true;
+  const arch=npc.archetype;
+  const hour=S.timeH;
+  const greet=arch==="policia"?(S.stars>0?"¡Alto! Manos donde las vea. ¿Qué quieres?":"Buenas. ¿Necesitas algo?"):
+    arch==="banda"?"¿Qué miras? Esta zona tiene dueño.":
+    arch==="comerciante"?"¡Buenas! Pasa, pasa. ¿Qué te pongo?":
+    arch==="valiente"?"¿Qué pasa? Habla rápido, que tengo prisa.":
+    (hour>=21||hour<6?"Es tarde para andar preguntando… pero dime.":"¡Hola! ¿Buscas algo por "+zoneLabel()+"?");
+  if(npc.ped){npc.ped.state="talk";npc.ped.mesh.animState="chat";
+    npc.ped.heading=Math.atan2(player.pos.x-npc.ped.pos.x,player.pos.z-npc.ped.pos.z);}
+  const npcPos=npc.ped?npc.ped.pos:(npc.interiorNpc?npc.interiorNpc.pos:officerState.pos);
+  player.heading=Math.atan2(npcPos.x-player.pos.x,npcPos.z-player.pos.z);
+  renderDialogue(greet,dialogueOptions());
+}
+function chooseDialogue(i){
+  if(!dialogue||!dialogue.options||!dialogue.options[i])return;
+  dialogue.options[i].fn();
+}
+function playerPunch(){
+  if(player.car||S.mode==="menu"||S.dialogueOpen||carjack)return;
+  if(player.punchCd>0)return;
+  player.punchCd=0.42;player.mesh.animState="punch";player.mesh.actionT=0;
+  punchSound();
+  let best=null,bd=2.15;
+  for(const ped of peds){
+    if(ped.down>0)continue;
+    const d=dist2d(ped.pos.x,ped.pos.z,player.pos.x,player.pos.z);
+    if(d<bd){bd=d;best=ped;}
+  }
+  if(best){
+    player.heading=Math.atan2(best.pos.x-player.pos.x,best.pos.z-player.pos.z);
+    S.lastCrime=S.playTime;
+    damageNPC(best,34,"puñetazo");
+    if(officerState.active&&dist2d(officerState.pos.x,officerState.pos.z,player.pos.x,player.pos.z)<26)
+      addStars(1,"¡Agresión delante de un agente!");
+  }
+}
+/* --- Robo de coche animado --- */
+function doorSidePos(car){
+  const side={x:Math.cos(car.heading),z:-Math.sin(car.heading)};
+  // puerta del conductor: lateral izquierdo según el modelo
+  return {x:car.pos.x-side.x*1.75,z:car.pos.z-side.z*1.75,side};
+}
+function startCarjack(car,forceArchetype){
+  if(carjack||player.car)return false;
+  if(forceArchetype){car.driverArchetype=forceArchetype;car.driverName=pick(NPC_NAMES);
+    if(!car.driverMesh)addDriverVisual(car);}
+  if(!car.driverArchetype||car.owned||car.missionTag==="robar"){
+    enterCar(car);return true;
+  }
+  const arch=car.driverArchetype;
+  const resist=arch==="banda"||arch==="valiente"||Math.random()<0.22;
+  carjack={car,t:0,phase:"pull",resist,driver:null,arch,
+    witnessed:policeCars.some(c=>dist2d(c.pos.x,c.pos.z,car.pos.x,car.pos.z)<34)||
+      peds.some(pd=>pd.down<=0&&dist2d(pd.pos.x,pd.pos.z,car.pos.x,car.pos.z)<24)};
+  car.carjacking=true;
+  S.lastCrime=S.playTime;
+  subtitle(car.driverName||"Conductor",resist?"¡Eh! ¡Ni se te ocurra tocar mi coche!":"¡No, por favor, el coche no!",2.8);
+  return true;
+}
+function cancelCarjack(){
+  if(!carjack)return;
+  const {car,driver}=carjack;
+  car.carjacking=false;car.doorTarget=0;
+  if(driver&&driver.down<=0){driver.state="flee";driver.mesh.animState="flee";driver.fearT=4;
+    driver.heading=Math.atan2(driver.pos.x-car.pos.x,driver.pos.z-car.pos.z);}
+  carjack=null;
+  toast("Robo cancelado");
+}
+function finishCarjack(){
+  const {car,driver,witnessed,arch}=carjack;
+  car.carjacking=false;
+  const driverName=car.driverName;
+  car.driverArchetype=null;removeDriverVisual(car);
+  carjack=null;
+  if(witnessed)addStars(1,"¡Robo de vehículo presenciado!");
+  else if(Math.random()<0.3)subtitle("Vecina","¡Eh! ¡Ese coche no es tuyo!",2.4);
+  enterCar(car,{carjack:true});
+  if(driver&&driver.down<=0&&driver.hostileT<=0){
+    if(arch==="ciudadano"||arch==="comerciante"){
+      driver.state=driver.temperament<0.5?"film":"flee";
+      driver.mesh.animState=driver.state;driver.fearT=5;driver.callT=witnessed?0:3;
+      driver.heading=driver.state==="film"
+        ?Math.atan2(car.pos.x-driver.pos.x,car.pos.z-driver.pos.z)
+        :Math.atan2(driver.pos.x-car.pos.x,driver.pos.z-car.pos.z);
+    }
+  }
+  alarmWitnesses(car.pos.x,car.pos.z,"carjack",driver);
+  toast("Has robado el "+CAR_TYPES[car.type].name+(driverName?" de "+driverName:""));
+}
+function updateCarjack(dt){
+  if(!carjack)return;
+  const cj=carjack,car=cj.car;
+  // cancelable moviéndose (antes del forcejeo)
+  if(cj.phase!=="struggle"&&(keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD)&&cj.t>0.25){
+    cancelCarjack();return;
+  }
+  cj.t+=dt;
+  car.speed+=clamp(0-car.speed,-22*dt,22*dt);
+  syncCarMesh(car,dt);
+  const door=doorSidePos(car);
+  if(cj.phase==="pull"){
+    // acercarse a la puerta y tirar de ella
+    const k=clamp(dt*5.5,0,1);
+    player.pos.x+=(door.x-player.pos.x)*k;
+    player.pos.z+=(door.z-player.pos.z)*k;
+    player.heading=angleLerp(player.heading,
+      Math.atan2(car.pos.x-player.pos.x,car.pos.z-player.pos.z),clamp(dt*8,0,1));
+    player.mesh.animState="pull";player.mesh.actionT=cj.t%0.38;
+    player.mesh.group.position.copy(player.pos);
+    player.mesh.group.rotation.y=player.heading;
+    animatePerson(player.mesh,1.2,dt);
+    if(cj.t>0.55)car.doorTarget=1;
+    if(cj.t>=0.95){
+      cj.phase="exit";cj.t=0;
+      // el conductor sale: reutiliza un peatón lejano como conductor
+      let driver=peds.reduce((a,pd)=>dist2d(pd.pos.x,pd.pos.z,player.pos.x,player.pos.z)>
+        dist2d(a.pos.x,a.pos.z,player.pos.x,player.pos.z)?pd:a,peds[0]);
+      if(driver){
+        driver.keepArchetype=true;
+        driver.pos.set(car.pos.x-door.side.x*0.7,0,car.pos.z-door.side.z*0.7);
+        driver.name=car.driverName||driver.name;
+        assignNPC(driver,cj.arch);
+        driver.armed=cj.arch==="banda"&&Math.random()<0.55;
+        refreshNPCVisual(driver);
+        driver.state=cj.resist?"fight":"fear";
+        driver.mesh.animState=cj.resist?"push":"fear";
+        driver.heading=Math.atan2(player.pos.x-driver.pos.x,player.pos.z-driver.pos.z);
+        cj.driver=driver;
+      }
+      removeDriverVisual(car);
+      beep(180,0.12,"square",0.14);
+    }
+  }else if(cj.phase==="exit"){
+    const driver=cj.driver;
+    if(driver){
+      const out={x:door.x-door.side.x*0.4,z:door.z-door.side.z*0.4};
+      const k=clamp(dt*4.5,0,1);
+      driver.pos.x+=(out.x-driver.pos.x)*k;
+      driver.pos.z+=(out.z-driver.pos.z)*k;
+      driver.heading=Math.atan2(player.pos.x-driver.pos.x,player.pos.z-driver.pos.z);
+      driver.mesh.animState=cj.resist?"push":"fear";
+      driver.mesh.actionT=cj.t%0.38;
+      driver.mesh.group.position.copy(driver.pos);
+      driver.mesh.group.rotation.y=driver.heading;
+      animatePerson(driver.mesh,0.8,dt);
+    }
+    player.mesh.animState="pull";player.mesh.actionT=cj.t%0.38;
+    animatePerson(player.mesh,0.4,dt);
+    if(cj.t>=0.75){cj.phase=cj.resist?"struggle":"enter";cj.t=0;
+      if(cj.resist&&driver){subtitle(driver.name,"¡Suelta mi coche!",2.4);}}
+  }else if(cj.phase==="struggle"){
+    const driver=cj.driver;
+    player.mesh.animState="punch";player.mesh.actionT=cj.t%0.38;
+    animatePerson(player.mesh,0.6,dt);
+    if(driver){
+      driver.mesh.animState="punch";driver.mesh.actionT=(cj.t+0.19)%0.38;
+      driver.heading=Math.atan2(player.pos.x-driver.pos.x,player.pos.z-driver.pos.z);
+      driver.mesh.group.position.copy(driver.pos);
+      driver.mesh.group.rotation.y=driver.heading;
+      animatePerson(driver.mesh,0.6,dt);
+    }
+    shake=Math.max(shake,0.16);
+    if(cj.t>=0.95){
+      if(driver){
+        driver.health-=42;
+        if(driver.health<=0){driver.down=8;driver.state="down";}
+        else if(cj.arch==="banda"||cj.arch==="valiente")makeHostile(driver,16);
+        else{driver.state="flee";driver.mesh.animState="flee";driver.fearT=5;}
+      }
+      damagePlayer(cj.arch==="banda"?8:5);
+      cj.phase="enter";cj.t=0;
+    }
+  }else if(cj.phase==="enter"){
+    finishCarjack();
+  }
+}
+function updateSideErrand(){
+  if(!S.sideErrand||player.car&&false)return;
+  const e=S.sideErrand;
+  if(dist2d(player.pos.x,player.pos.z,e.x,e.z)<5){
+    S.money+=e.reward;S.sideErrand=null;updateHUD();jingle(true);
+    toast("Encargo entregado · +$"+e.reward);
+  }
+}
+
+function interact(){
+  if(S.dialogueOpen){closeDialogue();return;}
+  if(S.mode==="foot"&&!player.car){
+    const npc=nearestNPC(3.6);
+    if(npc){openDialogue(npc);return;}
   }
   if(player.car){
     const dT=dist2d(player.pos.x,player.pos.z,PLACES.taller.x,PLACES.taller.z+8);
@@ -3752,6 +4802,16 @@ function exitInterior(){
   player.heading=0; camYaw=0;
 }
 function updatePlayerFoot(dt){
+  player.punchCd=Math.max(0,(player.punchCd||0)-dt);
+  if(carjack){updateCarjack(dt);syncHeroFromPlayer();return;}
+  if(S.dialogueOpen){
+    player.speed=0;player.vel.x=0;player.vel.z=0;
+    player.mesh.group.position.copy(player.pos);
+    player.mesh.group.rotation.y=player.heading;
+    player.mesh.animState="chat";player.mesh.baseY=player.pos.y;
+    animatePerson(player.mesh,0,dt);
+    syncHeroFromPlayer();return;
+  }
   const run=(keys.ShiftLeft||keys.ShiftRight)&&!player.crouch;
   player.crouch=!!(keys.KeyC||keys.ControlLeft||keys.ControlRight)&&S.mode!=="interior";
   let ix=0,iz=0;
@@ -3786,7 +4846,7 @@ function updatePlayerFoot(dt){
     player.pos.y+=player.velY*dt;
     if(player.pos.y<=groundY){player.pos.y=groundY;player.velY=0;player.onGround=true;}
     else if(player.pos.y>groundY+0.05)player.onGround=false;
-    collideCircle(player.pos,0.45,player.pos.y);
+    collideCircle(player.pos,0.45,player.pos.y,true);
     player.pos.x=clamp(player.pos.x,-WORLD,WORLD);player.pos.z=clamp(player.pos.z,-980,980);
   }
   player.mesh.group.position.copy(player.pos);
@@ -3795,7 +4855,9 @@ function updatePlayerFoot(dt){
     player.mesh.group.scale.y=1-Math.sin(clamp(player.enterAnim/0.45,0,1)*Math.PI)*0.2;
   }else player.mesh.group.scale.y=1;
   player.mesh.group.rotation.y=player.heading;
-  player.mesh.animState=player.crouch?"crouch":"idle";
+  if(player.punchCd>0.04)player.mesh.animState="punch";
+  else player.mesh.animState=player.crouch?"crouch":"idle";
+  if(player.mesh.actionT!==undefined)player.mesh.actionT+=dt;
   if(player.onGround||S.mode==="interior")animatePerson(player.mesh,player.speed,dt);
   else if(player.mesh.mixer){setPersonAction(player.mesh,"jump",0.12);
     if(player.mesh.tilt)player.mesh.tilt.rotation.x=clamp(-player.velY*0.03,-0.25,0.3);
@@ -3933,12 +4995,21 @@ function updateCamera(dt){
   // en coche, la cámara tiende a ponerse detrás
   if(player.car&&Math.abs(player.car.speed)>6&&document.pointerLockElement!==renderer.domElement)
     camYaw=angleLerp(camYaw,player.car.heading,dt*1.6);
-  const dist=camDist||(player.car?9.2:5.8);
-  const cx=target.x-Math.sin(camYaw)*Math.cos(camPitch)*dist;
-  const cz=target.z-Math.cos(camYaw)*Math.cos(camPitch)*dist;
-  let cy=target.y+1.7+Math.sin(camPitch)*dist;
+  const insideNow=activeInterior&&activeInterior.inside;
+  const dist=insideNow?Math.min(camDist||3.4,3.6):
+    (camDist||(player.car?9.2:5.8));
+  const effPitch=insideNow?Math.min(camPitch,0.14):camPitch;
+  const cx=target.x-Math.sin(camYaw)*Math.cos(effPitch)*dist;
+  const cz=target.z-Math.cos(camYaw)*Math.cos(effPitch)*dist;
+  let cy=target.y+1.7+Math.sin(effPitch)*dist;
   cy=Math.max(cy,groundHeightAt(cx,cz,cy)+0.7,0.7);
   camera.position.lerp(new THREE.Vector3(cx+shX,cy+shY,cz),clamp(dt*14,0,1));
+  if(activeInterior&&activeInterior.inside){
+    const b=activeInterior.building;
+    camera.position.x=clamp(camera.position.x,b.x-b.w/2+0.5,b.x+b.w/2-0.5);
+    camera.position.z=clamp(camera.position.z,b.z-b.d/2+0.5,b.z+b.d/2-0.5);
+    camera.position.y=clamp(camera.position.y,0.7,3.3);
+  }
   if(S.mode==="interior"){
     camera.position.x=clamp(camera.position.x,-INTERIOR.w/2+0.7,INTERIOR.w/2-0.7);
     camera.position.z=clamp(camera.position.z,-INTERIOR.d/2+0.7,INTERIOR.d/2-0.7);
@@ -4403,10 +5474,7 @@ addEventListener("wheel",e=>{
 function contextualPrompt(){
   if(S.mode==="menu"||S.paused||S.mapOpen||S.choiceOpen){showPrompt("");return;}
   if(S.bustTimer>0.15)return; // lo pone la policía
-  if(S.mode==="interior"){
-    showPrompt(dist2d(player.pos.x,player.pos.z,0,INTERIOR.d/2-1.6)<3?"E · Salir a la calle":"");
-    return;
-  }
+  if(S.mode==="interior"){showPrompt("");return;}
   if(player.car){
     if(dist2d(player.pos.x,player.pos.z,PLACES.taller.x,PLACES.taller.z+8)<13)
       showPrompt("E · Pintar y reparar ($180) — F · bajar");
@@ -4415,10 +5483,17 @@ function contextualPrompt(){
     else showPrompt("");
     return;
   }
-  if(dist2d(player.pos.x,player.pos.z,PLACES.restaurante.x,PLACES.restaurante.z+11)<3.4){
-    showPrompt("E · Entrar en La Brasa");return;
+  if(S.dialogueOpen){showPrompt("1-4 · Responder — E · Cerrar conversación");return;}
+  if(carjack){showPrompt("Robando el coche… muévete o pulsa F para cancelar");return;}
+  const npc=nearestNPC(3.6);
+  if(npc){showPrompt("E · Hablar con "+npc.name);return;}
+  if(activeInterior&&dist2d(activeInterior.building.doorX,activeInterior.building.doorZ,player.pos.x,player.pos.z)<4.2&&!activeInterior.inside){
+    showPrompt("Puerta abierta · entra caminando");return;
   }
   const car=nearestCar(4.2);
+  if(car&&car.driverArchetype&&!car.owned){
+    showPrompt("F · Robar el "+CAR_TYPES[car.type].name+" a "+(car.driverName||"su conductor"));return;
+  }
   showPrompt(car?"F · Subir al "+CAR_TYPES[car.type].name:"");
 }
 
@@ -4747,6 +5822,8 @@ function frame(){
     updatePeds(dt);
     updateInactiveHero(dt);
     updatePolice(dt);
+    updateInteriors(dt);
+    updateSideErrand();
     updateMission(dt);
     contextualPrompt();
     radioTick();
@@ -4853,6 +5930,23 @@ window.__VICE__={
         health:Math.round(HEROES.lola.health),armor:Math.round(HEROES.lola.armor),
         inCar:!!HEROES.lola.car,carType:HEROES.lola.car?HEROES.lola.car.type:null}},
     pedStates:peds.reduce((a,pd)=>(a[pd.state]=(a[pd.state]||0)+1,a),{}),
+    npcArchetypes:peds.reduce((a,pd)=>(a[pd.archetype]=(a[pd.archetype]||0)+1,a),{}),
+    dialogueOpen:S.dialogueOpen,
+    dialogue:dialogue?{name:dialogue.name,archetype:dialogue.archetype,
+      text:$("dialogueText").textContent,
+      options:(dialogue.options||[]).map(o=>o.label)}:null,
+    carjack:carjack?{phase:carjack.phase,arch:carjack.arch,resist:carjack.resist,
+      driverState:carjack.driver?carjack.driver.state:null}:null,
+    shotsFired:S.shotsFired,gangPeaceT:Math.round(S.gangPeaceT),
+    sideErrand:!!S.sideErrand,
+    enterable:enterableBuildings.length,
+    interior:activeInterior?{type:activeInterior.building.type,inside:activeInterior.inside,
+      doorOpen:Math.round(activeInterior.doorOpen*100)/100,
+      npc:activeInterior.npc?activeInterior.npc.name:null,
+      npcX:activeInterior.npc?Math.round(activeInterior.npc.pos.x*10)/10:null,
+      npcZ:activeInterior.npc?Math.round(activeInterior.npc.pos.z*10)/10:null,
+      x:activeInterior.building.x,z:activeInterior.building.z,
+      doorX:activeInterior.building.doorX,doorZ:activeInterior.building.doorZ}:null,
     officerActive:officerState.active,
     missionHero:MISSIONS[S.mission]?MISSIONS[S.mission].hero:null,
     drawCalls:perfStats.drawCalls,triangles:perfStats.triangles,
@@ -4895,5 +5989,64 @@ window.__VICE__={
     h.health=health;h.armor=armor;
     if(id===S.hero){S.health=health;S.armor=armor;updateHUD();}},
   damage:(n)=>damagePlayer(n),
-  giveMoney:(n)=>{S.money+=n;updateHUD();}
+  giveMoney:(n)=>{S.money+=n;updateHUD();},
+  setupNPC:(archetype,x,z,armed)=>{
+    let ped=peds[0],bd=-1;
+    for(const pd of peds){const d=dist2d(pd.pos.x,pd.pos.z,player.pos.x,player.pos.z);
+      if(d>bd){bd=d;ped=pd;}}
+    ped.keepArchetype=true;ped.down=0;ped.hostileT=0;ped.fearT=0;ped.callT=0;
+    ped.pos.set(x!==undefined?x:player.pos.x+2,0,z!==undefined?z:player.pos.z);
+    ped.heading=Math.atan2(player.pos.x-ped.pos.x,player.pos.z-ped.pos.z);
+    assignNPC(ped,archetype);
+    if(armed!==undefined){ped.armed=!!armed;refreshNPCVisual(ped);}
+    for(const o of peds)if(o!==ped&&dist2d(o.pos.x,o.pos.z,ped.pos.x,ped.pos.z)<18){
+      o.pos.x+=42;o.pos.z+=42;o.mesh.group.position.copy(o.pos);}
+    ped.state="idle";ped.mesh.animState="idle";ped.timer=30;
+    ped.mesh.group.position.copy(ped.pos);ped.mesh.group.rotation.y=ped.heading;
+    return {name:ped.name,archetype:ped.archetype,armed:ped.armed,
+      gang:ped.gang?ped.gang.name:null,x:ped.pos.x,z:ped.pos.z};
+  },
+  makeHostileNearest:()=>{
+    const npc=nearestNPC(30);if(npc&&npc.ped)makeHostile(npc.ped,16);
+    return npc?npc.archetype:null;},
+  talk:()=>{const npc=nearestNPC(4);if(npc)openDialogue(npc);return npc?npc.name:null;},
+  chooseDialogue:(i)=>chooseDialogue(i),
+  punch:()=>playerPunch(),
+  setupOfficer:(x,z,stars)=>{
+    S.stars=clamp(stars||0,0,5);S.lastCrime=S.playTime;updateHUD();
+    officerState.active=true;officer.group.visible=true;
+    officerState.pos.set(x!==undefined?x:player.pos.x+2,0,z!==undefined?z:player.pos.z);
+    officer.group.position.copy(officerState.pos);
+    return officerState.name;},
+  setupCarjack:(archetype)=>{
+    let car=nearestCar(60);
+    if(!car)return null;
+    if(player.car)exitCar(false);
+    car.role="traffic";car.owned=false;car.missionTag=null;car.speed=0;car.carjacking=false;
+    const door=doorSidePos(car);
+    player.pos.set(door.x,0,door.z);player.heading=Math.atan2(car.pos.x-player.pos.x,car.pos.z-player.pos.z);
+    camYaw=player.heading;syncHeroFromPlayer();
+    startCarjack(car,archetype||"ciudadano");
+    return {type:car.type,arch:carjack?carjack.arch:null,resist:carjack?carjack.resist:null};
+  },
+  buildingDoor:(type)=>{
+    let best=null,bd=1e9;
+    for(const b of enterableBuildings){
+      if(type&&b.type!==type)continue;
+      const d=dist2d(b.doorX,b.doorZ,player.pos.x,player.pos.z);
+      if(d<bd){bd=d;best=b;}
+    }
+    return best?{type:best.type,x:best.x,z:best.z,w:best.w,d:best.d,h:best.h,
+      doorX:best.doorX,doorZ:best.doorZ,dist:Math.round(bd)}:null;
+  },
+  gotoBuildingDoor:(type)=>{
+    const info=window.__VICE__.buildingDoor(type);
+    if(!info)return null;
+    if(player.car)exitCar(false);
+    player.pos.set(info.doorX,0,info.doorZ+3.2);
+    player.heading=Math.PI;camYaw=Math.PI;camPitch=0.22;
+    syncHeroFromPlayer();
+    camera.position.set(info.doorX,2.6,info.doorZ+9);
+    return info;
+  }
 };
