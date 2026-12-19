@@ -1,11 +1,15 @@
-# VICE STATE v0.2 — España entera en miniatura
+# VICE STATE v0.3 — España entera en miniatura, con Marco y Lola
 
-Mundo abierto original de **SoyHckrcitoo**. Eres **Marco Vidal**, mensajero con
-demasiados encargos: **Lola Ferrer** te manda de Madrid a Valencia, **Rocco**
-te complica la vida y la policía pone las estrellas. Todo el contenido
+Mundo abierto original de **SoyHckrcitoo** con **doble protagonista**:
+**Marco Vidal** y **Lola Ferrer**, pareja criminal propia. Pulsa **Tab** (o los
+retratos del HUD) para cambiar entre ellos con una transición de cámara que
+sube al mapa y baja hasta el otro. Cada uno conserva su posición, su coche
+cercano, su salud y su chaleco; **el dinero es compartido** (bolsa común).
+El que no controlas sigue en el mundo, en su zona, y te saluda si te acercas.
+**Rocco** complica la vida y la policía pone las estrellas. Todo el contenido
 —ciudades, historia, personajes y vehículos— es original, inspirado solo en la
-*sensación* de los grandes mundos abiertos. No usa assets, logos, mapa ni
-modelos de GTA.
+*sensación* de los grandes mundos abiertos. No usa assets, logos, mapa,
+modelos, caras, ropa ni nombres de GTA/Rockstar.
 
 ## El mapa: España completa, comprimida
 
@@ -32,14 +36,6 @@ zona al entrar («MADRID», «BARCELONA»…).
 - **Windows:** `VICE-STATE.exe` portable. Doble clic y a jugar: sin instalar,
   sin admin. Al no estar firmado, SmartScreen puede avisar la primera vez:
   «Más información → Ejecutar de todas formas».
-- **Mac:** `VICE-STATE-Mac-arm64.zip` si tu Mac es Apple Silicon (M1/M2/M3/M4)
-  o `VICE-STATE-Mac-x64.zip` si es Intel. Descomprime y arrastra
-  «VICE STATE» a Aplicaciones. No está firmada ni notarizada: la primera vez
-  haz **clic derecho → Abrir**; si macOS la bloquea, ve a Ajustes del Sistema
-  → Privacidad y seguridad → «Abrir de todas formas».
-- **Linux:** `VICE-STATE-Linux.AppImage`, doble clic y a jugar (si tu sistema
-  lo pide, dale permiso de ejecución). O `VICE-STATE-Linux.tar.gz`:
-  descomprime y ejecuta `vice-state` dentro de la carpeta.
 - **Navegador / cualquier sistema:** `VICE-STATE-JUGAR.html`, un solo archivo
   **offline** (~7 MB). No necesita internet.
 
@@ -51,6 +47,8 @@ armadura, misión, posición, coche y configuración.
 | Tecla | Acción |
 |---|---|
 | W A S D | Moverte / conducir |
+| Tab | Cambiar de protagonista: Marco ⇄ Lola |
+| C / Ctrl | Agacharte a pie (en coche, C cambia la cámara) |
 | Ratón | Cámara (clic para capturarlo) · rueda: zoom |
 | Flechas / Q | Girar la cámara sin ratón |
 | Shift | Correr a pie |
@@ -62,9 +60,35 @@ armadura, misión, posición, coche y configuración.
 | M | Mapa completo de España |
 | P / Esc | Pausa |
 | F3 | Mostrar FPS |
-| F11 | Pantalla completa (app de escritorio) |
+| F11 | Pantalla completa (app de Windows) |
 
-## Qué hay en v0.2
+## Qué hay en v0.3
+
+- **Doble protagonista jugable**: Marco (chaqueta turquesa, cuerpo medium) y
+  Lola (top rosa, cuerpo feminine), con skins propias recoloreadas desde
+  bases CC0 de Kenney y retratos originales en el HUD. Cambio con Tab,
+  transición zoom-out al mapa y zoom-in al otro, estado propio por personaje
+  y dinero compartido. El guardado incluye a los dos (y lee guardados v0.2).
+- **Misiones alternas**: 1 Marco, 2 Lola, 3 Marco, 4 Lola, 5 Marco,
+  6 Lola. Cada misión fuerza su protagonista con diálogo que lo explica;
+  el maletín final lo decide Lola: entregárselo a Marco o venderlo a Rocco.
+- **Animaciones vivas**: mezcla suave idle/walk/run según aceleración y
+  velocidad real, inclinación al girar y al esprintar, salto/caída,
+  agacharse (C/Ctrl), entrar/salir del coche sincronizado con la puerta,
+  gestos de diálogo sobre los huesos del rig, peatones que huyen, miran o
+  **graban con el móvil** cuando hay búsqueda policial, y agente que baja
+  de la patrulla corriendo hacia ti.
+- **Mapa más detallado**: bordillos y pavimento táctil, alcantarillas y
+  desgaste del asfalto, papeleras/bolardos/árboles urbanos instanciados,
+  paradas de bus, terrazas de café, escaparates con interior simulado y
+  rótulos que se encienden de noche, fachadas con variante por edificio,
+  parcelas de cultivo con surcos y caminos de tierra, balas de paja,
+  arena mojada y espuma animada en la costa, montañas con color por altura
+  (verde → roca → nieve), cielo/niebla más cinematográficos y reflejos
+  envMap reforzados en cristales y pintura. Todo instanciado y con culling
+  por distancia; en PC PATATA el detalle nuevo desaparece.
+
+## Qué había en v0.2
 
 - **Historia de 6 misiones entre ciudades**: Madrid → Valencia, robo del Falco
   con persecución, pintura y entrega en Barcelona, paquetes por España,
@@ -133,12 +157,10 @@ Requisitos: Node.js.
 node build.mjs          # genera VICE-STATE-JUGAR.html offline
 cd electron
 npm install
-npm run build:win       # dist/VICE-STATE.exe portable (Windows)
-npm run build:linux     # dist/VICE-STATE-Linux.AppImage + .tar.gz
-npm run build:mac       # dist/VICE-STATE-Mac-x64.zip + Mac-arm64.zip (sin firmar)
+npm run build:win       # genera dist/VICE-STATE.exe portable
 ```
 
-Verificación headless (Electron + Xvfb): `test-v02.cjs` (carga, caminar,
+Verificación headless (Electron + Xvfb): `test-v03.cjs` (doble protagonista, animaciones, misiones alternas, peatones, guardado de ambos, FSR/Patata, capturas e historia completa) y `test-v02.cjs` (carga, caminar,
 conducir, misión 1, policía, lluvia, interior, mapa, taller, guardado,
 calidades, FSR, Barcelona/GPS e historia completa) y `shots-v02.cjs` para
 capturas. En la VM de desarrollo el render es SwiftShader por CPU (1–2 FPS):
@@ -151,5 +173,7 @@ navegador, assets gratuitos CC0 y código procedural pueden llegar. Los
 personajes son estilizados tipo Fortnite suave, las ciudades lejanas son
 distritos compactos (no réplicas calle a calle), el campo entre ciudades es
 sencillo y solo hay un interior. Falta: armas/combate, nadar, barcos/aviones
-pilotables, más interiores y misiones, voces. La base —España recorrible,
+pilotables, más interiores y misiones, voces. El cambio de personaje es
+instantáneo en estado (la cámara hace la transición); el no activo espera
+en su zona, no hace vida propia compleja. La base —España recorrible,
 conducción, policía, historia, guardado, FSR/Patata— está para crecer.
