@@ -320,6 +320,10 @@ const sky=new THREE.Mesh(new THREE.SphereGeometry(400,24,14),new THREE.ShaderMat
       float s=max(dot(normalize(vW),normalize(sunDir)),0.0);
       c+=sunCol*(pow(s,260.0)*1.7+pow(s,18.0)*0.5+pow(s,3.0)*0.16);
       c+=bot*pow(1.0-clamp(h,0.0,1.0),6.0)*0.35;
+      vec2 uv=vec2(atan(vW.z,vW.x)*3.0,vW.y*7.0);
+      float cl=sin(uv.x*2.1+sin(uv.y*3.0)*1.4)*sin(uv.y*2.3+sin(uv.x*1.7)*1.2);
+      cl=smoothstep(0.55,0.95,cl)*smoothstep(0.02,0.18,h)*smoothstep(0.85,0.35,h);
+      c=mix(c,mix(mid,vec3(1.0,0.92,0.88),0.55),cl*0.4);
       gl_FragColor=vec4(c,1.0);}`}));
 scene.add(sky);
 /* Estrellas */
@@ -332,20 +336,20 @@ scene.add(new THREE.Points(starGeo,starMat));
 
 /* ---------- Entorno PBR: cielo de atardecer para reflejos ---------- */
 {
-  const c=document.createElement("canvas");c.width=512;c.height=256;
+  const c=document.createElement("canvas");c.width=1024;c.height=512;
   const g=c.getContext("2d");
-  const grad=g.createLinearGradient(0,0,0,256);
+  const grad=g.createLinearGradient(0,0,0,512);
   grad.addColorStop(0,"#2c4a7e");grad.addColorStop(0.42,"#c86a9e");
   grad.addColorStop(0.55,"#ffb37a");grad.addColorStop(0.62,"#5e4a52");
   grad.addColorStop(1,"#1c222c");
-  g.fillStyle=grad;g.fillRect(0,0,512,256);
-  const sunG=g.createRadialGradient(128,138,2,128,138,90);
+  g.fillStyle=grad;g.fillRect(0,0,1024,512);
+  const sunG=g.createRadialGradient(256,276,4,256,276,180);
   sunG.addColorStop(0,"rgba(255,240,210,1)");sunG.addColorStop(0.12,"rgba(255,190,120,.95)");
   sunG.addColorStop(1,"rgba(255,150,90,0)");
-  g.fillStyle=sunG;g.fillRect(0,40,300,200);
+  g.fillStyle=sunG;g.fillRect(0,80,600,400);
   g.fillStyle="rgba(20,26,38,.85)";
-  for(let i=0;i<46;i++){const w=8+Math.random()*22,h=14+Math.random()*44;
-    g.fillRect(Math.random()*512,158-h,w,h);}
+  for(let i=0;i<70;i++){const w=14+Math.random()*42,h=26+Math.random()*88;
+    g.fillRect(Math.random()*1024,316-h,w,h);}
   const envTex=new THREE.CanvasTexture(c);
   envTex.mapping=THREE.EquirectangularReflectionMapping;
   envTex.colorSpace=THREE.SRGBColorSpace;
@@ -494,7 +498,7 @@ function facadeTextures(style,variant){
   const cacheKey=style+"#"+(variant||0);
   if(_facadeCache[cacheKey])return _facadeCache[cacheKey];
   const st=FACADE_STYLES[style]||FACADE_STYLES.estuco;
-  const W=512,H=512;
+  const W=1024,H=1024;
   const mapC=document.createElement("canvas");mapC.width=W;mapC.height=H;
   const emiC=document.createElement("canvas");emiC.width=W;emiC.height=H;
   const lit=[]; // qué ventanas se encienden (fijo por estilo)
@@ -2347,13 +2351,17 @@ function animatePerson(p,speed,dt){
   const leanX=clamp(sp/7.6,0,1)*0.17+clamp(accel*0.012,-0.06,0.1);
   if(p.phone)p.phone.visible=p.animState==="film";
   if(p.mixer){
+    // Clips Rocketbox: idle/walk/talk/phone_text. Correr = walk rápido
+    // con inclinación; agacharse = idle hundido e inclinado (procedural).
     let action="idle",ts=1;
-    if(p.animState==="crouch"&&sp<3.2){action="crouch";ts=clamp(0.55+sp*0.35,0.55,1.5);}
-    else if(p.animState==="film"){action="shoot";ts=0.22;} // brazos al frente: grabando
+    const crouching=p.animState==="crouch"&&sp<3.2;
+    if(crouching){action=sp>0.35?"walk":"idle";ts=0.8;}
+    else if(p.animState==="film"){action="phone_text";ts=0.55;} // grabando con el móvil
     else if(p.animState==="flee"||p.animState==="run"||sp>4.7){
-      action="run";ts=clamp(sp/6.6,0.72,1.32);}
-    else if(sp>0.35){action="walk";ts=clamp(sp/3.3,0.68,1.45);}
-    else if(p.animState==="chat"){action="idle";ts=1.3;}
+      action="walk";ts=clamp(sp/3.1,1.45,2.35);}
+    else if(sp>0.35){action="walk";ts=clamp(sp/2.6,0.62,1.5);}
+    else if(p.animState==="chat"){action="talk";ts=1;}
+    p.crouching=crouching;
     setPersonAction(p,action,0.26);
     const act=p.actions[p.current];
     if(act)act.timeScale=ts;
@@ -2373,8 +2381,8 @@ function animatePerson(p,speed,dt){
         if(p.bones.Head)p.bones.Head.rotateY(Math.sin(t*0.45)*0.34); // mira alrededor
       }
     }
-    if(p.tilt){p.tilt.rotation.x=leanX;p.tilt.rotation.z=p.leanZ;}
-    p.group.position.y=p.baseY;
+    if(p.tilt){p.tilt.rotation.x=leanX+(p.crouching?0.52:0);p.tilt.rotation.z=p.leanZ;}
+    p.group.position.y=p.baseY-(p.crouching?0.34:0);
     return;
   }
   const flee=p.animState==="flee", chat=p.animState==="chat";
@@ -2443,11 +2451,11 @@ function heroLabel(text,color){
 }
 const HEROES={
   marco:{id:"marco",name:"Marco Vidal",short:"MARCO",color:"#19c8d8",
-    body:"medium",skin:"marco-vidal",height:1.8,health:100,armor:50,
+    body:"marco",skin:"marco",height:1.8,health:100,armor:50,
     pos:player.pos,heading:Math.PI*0.75,car:null,mesh:player.mesh,
     home:{x:PLACES.spawn.x,z:PLACES.spawn.z},label:heroLabel("MARCO","#19c8d8")},
   lola:{id:"lola",name:"Lola Ferrer",short:"LOLA",color:"#ff409f",
-    body:"feminine",skin:"lola-ferrer",height:1.7,health:100,armor:30,
+    body:"lola",skin:"lola",height:1.7,health:100,armor:30,
     pos:new THREE.Vector3(PLACES.restaurante.x-3,0,PLACES.restaurante.z+13),
     heading:Math.PI,car:null,
     mesh:makePerson({skin:0xf2c49b,shirt:0xd62478,pants:0x2a1c3a,hair:0x4a2c14,
@@ -2524,42 +2532,38 @@ function updateInactiveHero(dt){
 }
 
 /* ============================================================
-   PERSONAJES RIGGEADOS Kenney Animated (CC0, 45 huesos)
-   Clips: Idle/Walk/Run/Jump/Crouch. Sustituyen al muñeco
+   PERSONAJES RIGGEADOS Microsoft Rocketbox (MIT, Bip01)
+   Clips: idle/walk/talk/phone_text (correr y agacharse procedurales). Sustituyen al muñeco
    procedural en cuanto cargan; si algo falla, queda el procedural.
    ============================================================ */
-const CHAR_SKINS_M=["criminal-masculine","skater-masculine","human-masculine","survivorMaleB","adventurer"];
-const CHAR_SKINS_F=["skater-feminine","human-feminine","survivorFemaleA"];
-const charLib={ready:false,bodies:{},skinTex:{}};
+const PED_MODELS_M=["ped-m1","ped-m2","ped-m4","security"];
+const PED_MODELS_F=["ped-f1","ped-f2","ped-f3"];
+const charLib={ready:false,bodies:{},anims:{}};
 function loadCharacters(){
   if(typeof CHAR_DATA==="undefined"||typeof GLTFLoader==="undefined")return;
   const loader=new GLTFLoader();
-  let pending=3+Object.keys(CHAR_DATA.skins).length;
+  if(typeof MeshoptDecoder!=="undefined")loader.setMeshoptDecoder(MeshoptDecoder);
+  const keys=Object.keys(CHAR_DATA.models);
+  let pending=keys.length+2;
   const doneOne=()=>{if(--pending===0&&Object.keys(charLib.bodies).length){
     charLib.ready=true;swapAllCharacters();}};
-  for(const name in CHAR_DATA.skins){
-    const img=new Image();
-    img.onload=()=>{
-      const tex=new THREE.Texture(img);
-      tex.flipY=false;tex.colorSpace=THREE.SRGBColorSpace;tex.needsUpdate=true;
-      charLib.skinTex[name]=tex;doneOne();
-    };
-    img.onerror=()=>doneOne();
-    img.src=CHAR_DATA.skins[name];
-  }
-  for(const key of ["medium","feminine","large"]){
-    loader.parse(dataUriToBuffer(CHAR_DATA[key]),"",gltf=>{
-      // anular desplazamiento raíz XZ: el movimiento lo manda el juego
+  for(const g of ["male","female"]){
+    loader.parse(dataUriToBuffer(CHAR_DATA.anims[g]),"",gltf=>{
       for(const clip of gltf.animations){
         for(const track of clip.tracks){
-          if(/hips/i.test(track.name)&&track.name.endsWith(".position")){
+          if(/pelvis|bip01$/i.test(track.name.split(".")[0])&&track.name.endsWith(".position")){
             const v=track.values;
             for(let i=0;i<v.length;i+=3){v[i]=v[0];v[i+2]=v[2];}
           }
         }
       }
+      charLib.anims[g]=gltf.animations;doneOne();
+    },err=>{console.warn("animaciones no cargadas",g,err);doneOne();});
+  }
+  for(const key of keys){
+    loader.parse(dataUriToBuffer(CHAR_DATA.models[key]),"",gltf=>{
       const box=new THREE.Box3().setFromObject(gltf.scene);
-      charLib.bodies[key]={scene:gltf.scene,animations:gltf.animations,
+      charLib.bodies[key]={scene:gltf.scene,gender:CHAR_DATA.gender[key],
         height:box.max.y-box.min.y,minY:box.min.y};
       doneOne();
     },err=>{console.warn("personaje no cargado",key,err);doneOne();});
@@ -2572,17 +2576,20 @@ function dataUriToBuffer(uri){
   return buf;
 }
 function makeRiggedPerson(bodyKey,skinName,height,tint){
-  const body=charLib.bodies[bodyKey]||charLib.bodies.medium;
+  const body=charLib.bodies[bodyKey]||charLib.bodies.marco;
   if(!body)return null;
   const clone=SkeletonUtils.clone(body.scene);
   const scale=(height||1.76)/body.height;
   clone.scale.setScalar(scale);
   clone.position.y=-body.minY*scale;
-  const mat=new THREE.MeshStandardMaterial({map:charLib.skinTex[skinName]||null,
-    roughness:0.82,envMapIntensity:0.3});
-  if(tint)mat.color.setHex(tint);
   clone.traverse(o=>{
-    if(o.isMesh||o.isSkinnedMesh){o.material=mat;o.castShadow=true;o.frustumCulled=false;}
+    if(o.isMesh||o.isSkinnedMesh){
+      o.castShadow=true;o.frustumCulled=false;
+      if(o.material){o.material=o.material.clone();
+        o.material.roughness=Math.max(o.material.roughness||0.8,0.72);
+        o.material.envMapIntensity=0.32;
+        if(tint)o.material.color.multiply(new THREE.Color(tint));}
+    }
   });
   const group=new THREE.Group();
   const tilt=new THREE.Group();tilt.add(clone);group.add(tilt);
@@ -2594,9 +2601,13 @@ function makeRiggedPerson(bodyKey,skinName,height,tint){
   group.add(phone);
   const bones={};
   clone.traverse(o=>{if(o.isBone)bones[o.name]=o;});
+  // alias para los gestos procedurales (nombres Bip01 de Rocketbox)
+  bones.RightArm=bones["Bip01 R UpperArm"];bones.RightForeArm=bones["Bip01 R Forearm"];
+  bones.LeftArm=bones["Bip01 L UpperArm"];bones.LeftForeArm=bones["Bip01 L Forearm"];
+  bones.Head=bones["Bip01 Head"];
   const mixer=new THREE.AnimationMixer(clone);
   const actions={};
-  for(const clip of body.animations){
+  for(const clip of (charLib.anims[body.gender]||[])){
     const a=mixer.clipAction(clip);
     a.enabled=true;actions[clip.name.toLowerCase()]=a;
   }
@@ -2629,7 +2640,7 @@ function swapPersonMesh(holder,bodyKey,skinName,height,tint){
   return rigged;
 }
 function swapAllCharacters(){
-  // protagonistas con skins propias v0.3 (Marco turquesa, Lola rosa)
+  // protagonistas realistas v0.4 (Rocketbox MIT): Marco y Lola
   for(const id of ["marco","lola"]){
     const h=HEROES[id];
     h.mesh=swapPersonMesh(h.mesh,h.body,h.skin,h.height);
@@ -2638,21 +2649,22 @@ function swapAllCharacters(){
     h.mesh.group.visible=!h.car||h.car.type==="moto";
     if(id===S.hero)player.mesh=h.mesh;
   }
-  // peatones variados
+  // peatones variados con tinte de ropa
+  const tints=[null,null,0xd8e2ea,0xf2d8b8,0xcfe8d8,0xe8d8f2];
   for(const ped of peds){
     const female=Math.random()<0.45;
     ped.mesh=swapPersonMesh(ped.mesh,
-      female?"feminine":(Math.random()<0.25?"large":"medium"),
-      female?pick(CHAR_SKINS_F):pick(CHAR_SKINS_M),rand(1.62,1.86));
+      female?pick(PED_MODELS_F):pick(PED_MODELS_M),null,
+      rand(1.62,1.86),pick(tints));
     ped.mesh.baseY=0.16;
   }
-  // policía y Lola
+  // policía de uniforme y Nora, la camarera de La Brasa
   if(typeof officer==="undefined")return;
-  const newOfficer=swapPersonMesh(officer,"medium","human-masculine",1.8,0x7d9fd8);
+  const newOfficer=swapPersonMesh(officer,"police",null,1.82);
   Object.assign(officer,newOfficer);
   officer.group.visible=officerState.active;
-  if(window.__lola){ // Nora, la camarera de La Brasa (Lola ya es jugable)
-    const nora=swapPersonMesh(window.__lola,"feminine","human-feminine",1.68);
+  if(window.__lola){
+    const nora=swapPersonMesh(window.__lola,"ped-f3",null,1.68);
     nora.group.position.set(-3,INTERIOR.y,-INTERIOR.d/2+1.7);
     window.__lola=nora;
   }
@@ -2662,14 +2674,19 @@ function swapAllCharacters(){
 /* ============================================================
    VEHÍCULOS — modelos originales con primitivas compuestas
    ============================================================ */
+/* Marcas y modelos INVENTADOS de VICE STATE (diseño ficticio compuesto,
+   estilo GTA: ningún coche ni logo real). */
 const CAR_TYPES={
-  deportivo:{name:"Falco GT",len:4.4,wid:1.95,h:0.62,cabinH:0.52,top:52,accel:21,brake:30,grip:2.6,price:0},
-  berlina:  {name:"Meseta 300",len:4.7,wid:1.9,h:0.72,cabinH:0.6,top:40,accel:14,brake:26,grip:2.2},
-  suv:      {name:"Brisa 4x4",len:4.8,wid:2.05,h:0.95,cabinH:0.72,top:38,accel:13,brake:24,grip:1.9},
-  furgoneta:{name:"CargaMax",len:5.2,wid:2.0,h:1.15,cabinH:0.8,top:33,accel:10.5,brake:22,grip:1.7},
-  policia:  {name:"Patrulla VICE",len:4.7,wid:1.95,h:0.74,cabinH:0.6,top:47,accel:18,brake:28,grip:2.4},
-  taxi:     {name:"Taxi Madrid",len:4.7,wid:1.9,h:0.72,cabinH:0.6,top:39,accel:13.5,brake:26,grip:2.2},
-  moto:     {name:"Vespa del Mar",len:2.1,wid:0.62,h:0.55,cabinH:0,top:44,accel:19,brake:26,grip:3.0}
+  deportivo:{name:"Velmara Falco GT",brand:"VELMARA",model:"coupe",len:4.4,wid:1.95,h:0.62,cabinH:0.52,top:52,accel:21,brake:30,grip:2.6,price:0},
+  berlina:  {name:"Nortea Meseta 300",brand:"NORTEA",model:"sedan",len:4.7,wid:1.9,h:0.72,cabinH:0.6,top:40,accel:14,brake:26,grip:2.2},
+  compacto: {name:"Nortea Alba",brand:"NORTEA",model:"hatchback",len:4.3,wid:1.85,h:0.7,cabinH:0.58,top:39,accel:13,brake:25,grip:2.3},
+  familiar: {name:"Nortea Meseta Familiar",brand:"NORTEA",model:"wagon",len:4.85,wid:1.92,h:0.74,cabinH:0.6,top:40,accel:13.5,brake:26,grip:2.2},
+  suv:      {name:"Korda Brisa 4x4",brand:"KORDA",model:"suv",len:4.8,wid:2.05,h:0.95,cabinH:0.72,top:38,accel:13,brake:24,grip:1.9},
+  pickup:   {name:"Korda Campo",brand:"KORDA",model:"pickup",len:5.1,wid:2.0,h:0.9,cabinH:0.66,top:37,accel:12.5,brake:24,grip:2.0},
+  furgoneta:{name:"Perea CargaMax",brand:"PEREA",model:"multivan",len:5.2,wid:2.0,h:1.15,cabinH:0.8,top:33,accel:10.5,brake:22,grip:1.7},
+  policia:  {name:"Nortea Meseta Patrulla",brand:"NORTEA",model:"wagon",len:4.85,wid:1.95,h:0.74,cabinH:0.6,top:47,accel:18,brake:28,grip:2.4},
+  taxi:     {name:"Nortea Meseta Taxi",brand:"NORTEA",model:"sedan",len:4.7,wid:1.9,h:0.72,cabinH:0.6,top:39,accel:13.5,brake:26,grip:2.2},
+  moto:     {name:"Solmoto Mareta 125",brand:"SOLMOTO",len:2.1,wid:0.62,h:0.55,cabinH:0,top:44,accel:19,brake:26,grip:3.0}
 };
 const CAR_COLORS=[0xe23b3b,0x2a7fd8,0xf2f2f2,0x22262c,0xffd23f,0x19c8a8,0xff7a45,0x9b59d0,0xc0c8d0,0x2e9e5b];
 const glassMat=new THREE.MeshStandardMaterial({color:0x1a2e3e,roughness:0.08,
@@ -2748,6 +2765,8 @@ function plateTex(){
   });
 }
 function makeCarMesh(type,color){
+  const modelBuilt=makeModelCarMesh(type,color);
+  if(modelBuilt)return modelBuilt;
   const t=CAR_TYPES[type],g=new THREE.Group();
   const paint=new THREE.MeshStandardMaterial({color,roughness:0.22,metalness:0.3,
     envMapIntensity:1.85,envMap:window.__envTex});
@@ -2948,6 +2967,146 @@ function makeCarMesh(type,color){
     !(g.userData.lightbar||[]).includes(c.material));
   return {group:g,wheels,paint};
 }
+
+/* ---------- Coches modelo v0.4 (Comrade1280 CC BY, marcas inventadas) ----------
+   Sustituyen al procedural cuando cargan; si algo falla queda el procedural.
+   Sin puerta separada en el modelo: entrar/salir sin apertura de puerta. */
+const carLib={ready:false,models:{}};
+const _badgeCache={};
+function brandBadge(brand,model){
+  const key=brand+"|"+model;
+  if(_badgeCache[key])return _badgeCache[key];
+  const tex=canvasTex(512,128,(g,w,h)=>{
+    g.clearRect(0,0,w,h);
+    g.strokeStyle="#e8edf2";g.lineWidth=7;
+    g.beginPath();g.arc(64,64,44,0,7);g.stroke();
+    g.fillStyle="#e8edf2";g.font="900 58px 'Segoe UI',Arial";g.textAlign="center";
+    g.textBaseline="middle";g.fillText(brand[0],64,67);
+    g.textAlign="left";g.font="900 44px 'Segoe UI',Arial";
+    g.fillText(brand,128,48);
+    g.font="700 34px 'Segoe UI',Arial";g.fillStyle="#cfd8e2";
+    g.fillText(model,130,92);
+  },true);
+  const m=new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false});
+  _badgeCache[key]=m;return m;
+}
+function loadCarModels(){
+  if(typeof CAR_DATA==="undefined"||typeof GLTFLoader==="undefined")return;
+  const loader=new GLTFLoader();
+  if(typeof MeshoptDecoder!=="undefined")loader.setMeshoptDecoder(MeshoptDecoder);
+  const keys=Object.keys(CAR_DATA);
+  let pending=keys.length;
+  for(const key of keys){
+    loader.parse(dataUriToBuffer(CAR_DATA[key]),"",gltf=>{
+      carLib.models[key]=gltf.scene;
+      if(--pending===0){carLib.ready=true;swapAllCars();}
+    },err=>{console.warn("coche no cargado",key,err);
+      if(--pending===0&&Object.keys(carLib.models).length){carLib.ready=true;swapAllCars();}});
+  }
+}
+function makeModelCarMesh(type,color){
+  const t=CAR_TYPES[type];
+  if(!t.model||!carLib.models[t.model])return null;
+  const inner=carLib.models[t.model].clone(true);
+  const wrap=new THREE.Group();wrap.add(inner);
+  inner.rotation.y=Math.PI; // el modelo mira a -Z; el juego avanza a +Z
+  const box=new THREE.Box3().setFromObject(wrap);
+  const size=box.getSize(new THREE.Vector3());
+  const scale=t.len/Math.max(size.z,0.001);
+  wrap.scale.setScalar(scale);
+  const box2=new THREE.Box3().setFromObject(wrap);
+  const center=box2.getCenter(new THREE.Vector3());
+  inner.position.x-=center.x/scale;inner.position.z-=center.z/scale;
+  inner.position.y-=box2.min.y/scale;
+  const g=new THREE.Group();g.add(wrap);
+  const paintColor=type==="policia"?0xf4f6f8:type==="taxi"?0xffd23f:color;
+  let paint=null,optics=null;
+  const wheelNodes=[];
+  wrap.traverse(o=>{
+    if(o.isMesh){
+      o.castShadow=true;o.receiveShadow=true;
+      if(o.material){
+        o.material=o.material.clone();
+        const n=(o.material.name||"").toLowerCase();
+        if(n.startsWith("body")){paint=o.material;
+          o.material.color.setHex(paintColor);
+          o.material.roughness=0.3;o.material.metalness=0.45;
+          o.material.envMap=window.__envTex;o.material.envMapIntensity=1.5;}
+        else if(n.startsWith("glass")){o.material.envMap=window.__envTex;
+          o.material.envMapIntensity=1.9;o.material.roughness=0.08;}
+        else if(n.startsWith("optics")){optics=o.material;}
+        else if(n.startsWith("wheel")||n.startsWith("wheek")){o.material.roughness=0.9;}
+      }
+    }
+    if(/wheel/i.test(o.name||"")&&o.isMesh)wheelNodes.push(o);
+  });
+  g.updateMatrixWorld(true);
+  const wheels=[];
+  for(const wn of wheelNodes){
+    const wp=new THREE.Vector3();wn.getWorldPosition(wp);
+    const pivot=new THREE.Group();pivot.position.copy(wp);g.add(pivot);
+    pivot.attach(wn);
+    wheels.push({group:pivot,steer:wp.z>0,r:0.36});
+  }
+  // distintivos de marca inventada: morro y trasera
+  const badgeMat=brandBadge(t.brand,t.name.replace(t.brand+" ",""));
+  const badgeF=new THREE.Mesh(new THREE.PlaneGeometry(1.15,0.29),badgeMat);
+  badgeF.position.set(0,0.66,t.len/2-0.16);g.add(badgeF);
+  const badgeR=new THREE.Mesh(new THREE.PlaneGeometry(1.3,0.33),badgeMat);
+  badgeR.position.set(0,0.84,-t.len/2+0.14);badgeR.rotation.y=Math.PI;g.add(badgeR);
+  if(plateMats.length<8)plateMats.push(new THREE.MeshBasicMaterial({map:plateTex()}));
+  const plate=new THREE.Mesh(new THREE.PlaneGeometry(0.62,0.18),pick(plateMats));
+  plate.position.set(0,0.52,-t.len/2+0.12);plate.rotation.y=Math.PI;g.add(plate);
+  const plateF=plate.clone();plateF.rotation.y=0;
+  plateF.position.set(0,0.42,t.len/2-0.14);g.add(plateF);
+  if(type==="policia"){
+    const stripeM=new THREE.MeshStandardMaterial({color:0x1a3a8f,roughness:0.4,metalness:0.3});
+    [-1,1].forEach(sd=>{
+      const stripe=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.34,t.len*0.82),stripeM);
+      stripe.position.set(sd*(t.wid/2+0.03),0.72,0);g.add(stripe);
+      const sign=new THREE.Mesh(new THREE.PlaneGeometry(1.7,0.5),
+        new THREE.MeshBasicMaterial({map:signTex("POLICÍA","#f4f6f8","#1a3a8f"),transparent:true}));
+      sign.position.set(sd*(t.wid/2+0.06),1.02,-0.1);
+      sign.rotation.y=sd>0?Math.PI/2:-Math.PI/2;g.add(sign);
+    });
+    const barBase=new THREE.Mesh(new THREE.BoxGeometry(1.35,0.09,0.44),darkTrimMat);
+    barBase.position.set(0,1.62,-0.15);g.add(barBase);
+    const barM1=new THREE.MeshBasicMaterial({color:0x661122});
+    const barM2=new THREE.MeshBasicMaterial({color:0x112266});
+    const b1=new THREE.Mesh(new THREE.BoxGeometry(0.6,0.17,0.4),barM1);
+    b1.position.set(-0.34,1.75,-0.15);g.add(b1);
+    const b2=new THREE.Mesh(new THREE.BoxGeometry(0.6,0.17,0.4),barM2);
+    b2.position.set(0.34,1.75,-0.15);g.add(b2);
+    g.userData.lightbar=[barM1,barM2];
+    g.userData.sirenGlows=[addGlow(-0.34,1.88,-0.15,3.4,0xff2244,0,g),
+                           addGlow(0.34,1.88,-0.15,3.4,0x2266ff,0,g)];
+  }
+  if(type==="taxi"){
+    const sign=new THREE.Mesh(new THREE.BoxGeometry(0.85,0.27,0.32),
+      new THREE.MeshBasicMaterial({map:signTex("TAXI","#ffd23f","#16181c")}));
+    sign.position.set(0,1.62,-0.15);g.add(sign);
+  }
+  addBlob(g,t.wid+0.7,t.len+0.7,0.03);
+  if(optics){optics.emissive=new THREE.Color(0xffe9bb);optics.emissiveIntensity=0.25;}
+  g.userData.headMat=optics;g.userData.tailMat=optics;
+  g.userData.lodDetail=wheels.map(w=>w.group);
+  g.userData.lodFar=[badgeF,badgeR,plate,plateF];
+  return {group:g,wheels,paint};
+}
+function swapAllCars(){
+  for(const car of cars){
+    if(car.type==="moto")continue;
+    const built=makeModelCarMesh(car.type,car.color);
+    if(!built)continue;
+    scene.remove(car.mesh);
+    car.mesh=built.group;car.wheels=built.wheels;car.paint=built.paint;
+    car.door=null;car.headMat=built.group.userData.headMat;
+    car.tailMat=built.group.userData.tailMat;
+    car.mesh.position.copy(car.pos);car.mesh.rotation.y=car.heading;
+    scene.add(car.mesh);
+  }
+  window.__carsReady=true;
+}
 const cars=[];
 function spawnCar(type,x,z,heading,color,opts){
   opts=opts||{};
@@ -3010,7 +3169,7 @@ function spawnParkedCars(){
     if(city.name==="MADRID")continue;
     for(let i=0;i<5;i++){
       const offs=[-0.62,-0.31,0,0.31,0.62].map(f=>f*city.r);
-      spawnCar(pick(["berlina","suv","taxi","deportivo","moto"]),
+      spawnCar(pick(["berlina","compacto","familiar","suv","pickup","taxi","deportivo","moto"]),
         city.x+pick(offs)+5.4,city.z+rand(-city.r*0.6,city.r*0.6),
         Math.random()<0.5?0:Math.PI,pick(CAR_COLORS),{role:"parked"});
     }
@@ -3040,7 +3199,7 @@ function trafficPath(){
   return pts;
 }
 function makeTrafficCar(){
-  const type=pick(["berlina","berlina","suv","taxi","furgoneta","deportivo"]);
+  const type=pick(["berlina","berlina","compacto","familiar","suv","pickup","taxi","furgoneta","deportivo"]);
   const path=trafficPath();
   const t=rand(0.15,0.85);
   const seg=Math.min(5,Math.floor(t*6)),lt=t*6-seg;
@@ -3130,8 +3289,10 @@ function syncCarMesh(car,dt){
   // humo si está dañado
   if(car.health<45&&Math.random()<dt*14)spawnSmoke(car.pos.x,1.1,car.pos.z,car.health<22);
   // luces: freno y faros según la noche
-  if(car.tailMat)car.tailMat.emissiveIntensity=car.braking?2.4:(window.__night||0)*0.9+0.25;
-  if(car.headMat)car.headMat.emissiveIntensity=(window.__night||0)>0.3?2.6:0.12;
+  const lightI=Math.max(car.braking?2.4:0,(window.__night||0)>0.3?2.2:0.25);
+  if(car.tailMat)car.tailMat.emissiveIntensity=lightI;
+  if(car.headMat&&car.headMat!==car.tailMat)
+    car.headMat.emissiveIntensity=(window.__night||0)>0.3?2.6:0.12;
   // sirenas
   const lb=car.mesh.userData.lightbar;
   if(lb){
@@ -3189,8 +3350,9 @@ function makePed(){
   respawnPed(ped,true);
   if(charLib.ready){
     const female=Math.random()<0.45;
-    ped.mesh=swapPersonMesh(ped.mesh,female?"feminine":"medium",
-      female?pick(CHAR_SKINS_F):pick(CHAR_SKINS_M),rand(1.62,1.86));
+    ped.mesh=swapPersonMesh(ped.mesh,
+      female?pick(PED_MODELS_F):pick(PED_MODELS_M),null,rand(1.62,1.86),
+      pick([null,null,0xd8e2ea,0xf2d8b8,0xcfe8d8,0xe8d8f2]));
     ped.mesh.baseY=0.16;
   }
   peds.push(ped); return ped;
@@ -4657,6 +4819,7 @@ function frame(){
   if(save&&save.settings)Object.assign(S.settings,save.settings);
   if(window.__softwareGPU){S.settings.quality="baja";S.settings.patata=false;S.settings.fsr="rendimiento";}
   loadCharacters();
+  loadCarModels();
   syncSettingsUI();
   applyQuality();
   refreshContinue();
@@ -4682,7 +4845,7 @@ window.__VICE__={
     objective:beacon.visible?{x:beacon.position.x,z:beacon.position.z}:null,choiceOpen:S.choiceOpen,
     quality:S.settings.quality,patata:S.settings.patata,fsr:S.settings.fsr,fsrScale:fsrScale(),renderW,renderH,canvasW,canvasH,playTime:Math.round(S.playTime*10)/10,
     hero:S.hero,heroName:activeHero().name,crouch:!!player.crouch,switching:!!switchAnim,
-    anim:player.mesh.current||player.mesh.animState||"idle",
+    speed:Math.round((player.speed||0)*10)/10,anim:player.mesh.current||player.mesh.animState||"idle",
     heroes:{marco:{x:Math.round(HEROES.marco.pos.x*10)/10,z:Math.round(HEROES.marco.pos.z*10)/10,
         health:Math.round(HEROES.marco.health),armor:Math.round(HEROES.marco.armor),
         inCar:!!HEROES.marco.car,carType:HEROES.marco.car?HEROES.marco.car.type:null},
@@ -4694,7 +4857,7 @@ window.__VICE__={
     missionHero:MISSIONS[S.mission]?MISSIONS[S.mission].hero:null,
     drawCalls:perfStats.drawCalls,triangles:perfStats.triangles,
     frameMs:Math.round(perfStats.frameMs),updateMs:Math.round(perfStats.updateMs*10)/10,
-    renderMs:Math.round(perfStats.renderMs),frames:perfStats.frames,charsReady:!!window.__charsReady,gpu:window.__gpu||"",zone:currentZone,gpsPoints:currentGpsRoute().length,armor:Math.round(S.armor)}),
+    renderMs:Math.round(perfStats.renderMs),frames:perfStats.frames,charsReady:!!window.__charsReady,carsReady:!!window.__carsReady,gpu:window.__gpu||"",zone:currentZone,gpsPoints:currentGpsRoute().length,armor:Math.round(S.armor)}),
   start:(fromSave)=>beginPlay(!!fromSave),
   teleport:(x,z)=>{switchAnim=null;$("switchFade").style.opacity=0;player.pos.set(x,0,z);if(player.car){player.car.pos.set(x,0,z);player.car.speed=0;}
     syncHeroFromPlayer();
