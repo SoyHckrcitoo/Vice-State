@@ -1,7 +1,7 @@
-# VICE STATE v0.6 — 91 misiones, 5 capítulos y arranque seguro
+# VICE STATE v0.7 — 91 misiones, 5 capítulos y arranque seguro
 
 Mundo abierto original de **SoyHckrcitoo** con **doble protagonista**:
-**Marco Vidal** y **Lola Ferrer**, pareja criminal propia. Pulsa **Tab** (o los
+**Marco Vidal** y **Lola Ferrer**, pareja criminal propia. Pulsa **N** (o los
 retratos del HUD) para cambiar entre ellos con una transición de cámara que
 sube al mapa y baja hasta el otro. Cada uno conserva su posición, su coche
 cercano, su salud y su chaleco; **el dinero es compartido** (bolsa común).
@@ -47,8 +47,11 @@ armadura, misión, posición, coche y configuración.
 | Tecla | Acción |
 |---|---|
 | W A S D | Moverte / conducir |
-| Tab | Cambiar de protagonista: Marco ⇄ Lola |
-| C / Ctrl | Agacharte a pie (en coche, C cambia la cámara) |
+| Tab | Inventario |
+| N | Cambiar de protagonista: Marco ⇄ Lola |
+| V | Cámara: tercera lejos / cerca / primera persona |
+| Clic izquierdo / Q | Puñetazo a pie |
+| Ctrl / C | Agacharte a pie (en pantalla completa y en el .exe, Ctrl+WASD no abre nada fuera; en navegador sin pantalla completa Ctrl+W no siempre se puede bloquear) |
 | Ratón | Cámara (clic para capturarlo) · rueda: zoom |
 | Flechas / Q | Girar la cámara sin ratón |
 | Shift | Correr a pie |
@@ -56,7 +59,6 @@ armadura, misión, posición, coche y configuración.
 | F | Entrar / salir de un coche · robar uno ocupado (forcejeo animado) |
 | E | Hablar con cualquier persona / interactuar (taller, gasolinera) |
 | 1–4 | Elegir respuesta en una conversación |
-| V | Puñetazo a pie |
 | C | Cámara: tercera persona / capó / cinematográfica |
 | R | Radio del coche (3 emisoras originales + apagado) |
 | M | Mapa completo de España |
@@ -64,7 +66,11 @@ armadura, misión, posición, coche y configuración.
 | F3 | Mostrar FPS |
 | F11 | Pantalla completa (app de Windows) |
 
-## Qué hay en v0.6
+## Qué hay en v0.7
+
+Cámara con colisión (no atraviesa edificios, suelo ni pies) y transición suave al entrar, interiores rehechos con mobiliario modelado y luz cálida, coches con daño por piezas (parachoques, capó, cristales, ruedas pinchadas, motor) y gasolina con consumo y repostaje pagando, inventario con Tab, cambio de protagonista con N, cámara con V (tercera lejos/cerca/primera persona), puñetazo con clic o Q, agacharse con Ctrl o C sin abrir nada fuera en pantalla completa/.exe, y secuencia entrar/salir del coche sin bucles. Límite honesto: interiores y modelos son realismo indie en navegador con assets libres, no GTA IV.
+
+## Qué había en v0.6
 
 - **Arranque que nunca se queda en «Cargando España…»**: progreso real por
   fases con barra, captura de errores de arranque con la causa en pantalla,
@@ -149,7 +155,7 @@ armadura, misión, posición, coche y configuración.
 
 - **Doble protagonista jugable**: Marco (chaqueta turquesa, cuerpo medium) y
   Lola (top rosa, cuerpo feminine), con skins propias recoloreadas desde
-  bases CC0 de Kenney y retratos originales en el HUD. Cambio con Tab,
+  bases CC0 de Kenney y retratos originales en el HUD. Cambio con N,
   transición zoom-out al mapa y zoom-in al otro, estado propio por personaje
   y dinero compartido. El guardado incluye a los dos (y lee guardados v0.2).
 - **Misiones alternas**: 1 Marco, 2 Lola, 3 Marco, 4 Lola, 5 Marco,
