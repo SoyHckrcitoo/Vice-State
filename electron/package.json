@@ -1,8 +1,8 @@
 {
   "name": "vice-state",
   "productName": "VICE STATE",
-  "version": "0.5.0",
-  "description": "VICE STATE v0.5 — mundo abierto original de SoyHckrcitoo: España en miniatura, Marco y Lola, NPCs con IA y diálogo, robo de coche animado, interiores en todos los edificios, FSR y PC PATATA.",
+  "version": "0.6.0",
+  "description": "VICE STATE v0.6 — mundo abierto original de SoyHckrcitoo: España en miniatura, Marco y Lola, 91 misiones en 5 capítulos, arranque seguro, NPCs con IA, interiores en todos los edificios, FSR y PC PATATA.",
   "author": "SoyHckrcitoo",
   "license": "MIT",
   "main": "src/main.cjs",
