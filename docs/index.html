@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VICE STATE v0.5 — Marco y Lola en España en miniatura · Descargar gratis</title>
-<meta name="description" content="VICE STATE es el mundo abierto original de SoyHckrcitoo: España entera en miniatura jugable, de Madrid a Las Palmas. Marco y Lola jugables con Tab, 6 misiones alternas, policía, tráfico, FSR y modo PC PATATA para que vaya fluido en un PC modesto.">
+<title>VICE STATE v0.6 — Marco y Lola en España en miniatura · Descargar gratis</title>
+<meta name="description" content="VICE STATE es el mundo abierto original de SoyHckrcitoo: España entera en miniatura jugable, de Madrid a Las Palmas. Marco y Lola jugables con Tab, 91 misiones en 5 capítulos, policía, tráfico, FSR y modo PC PATATA para que vaya fluido en un PC modesto.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <meta property="og:title" content="VICE STATE — España entera en miniatura">
 <meta property="og:description" content="Mundo abierto original de SoyHckrcitoo. Madrid, Barcelona, Valencia, Sevilla… y modo PC PATATA si tu PC sufre.">
@@ -29,11 +29,11 @@
   html{scroll-behavior:smooth}
   body{
     margin:0;background:var(--papel);color:var(--texto);
-    font:17px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+    font:clamp(17px,1.05vw,20px)/1.6 "Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
   }
   img{max-width:100%;height:auto;display:block}
   a{color:var(--rosa-osc)}
-  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+  .wrap{max-width:min(1720px,96vw);margin:0 auto;padding:0 clamp(20px,3vw,56px)}
   h1,h2,h3{line-height:1.12;margin:0 0 .45em;color:var(--tinta)}
   h2{font-size:clamp(1.7rem,4vw,2.4rem);letter-spacing:.01em}
   h3{font-size:1.15rem}
@@ -60,11 +60,11 @@
   /* ---------- portada ---------- */
   .portada{background:var(--tinta);color:#f7ead9}
   .portada .wrap{
-    display:grid;grid-template-columns:1.05fr 1fr;gap:36px;align-items:center;
-    padding-top:52px;padding-bottom:56px;
+    display:grid;grid-template-columns:minmax(420px,1fr) 1.25fr;gap:clamp(36px,4vw,72px);align-items:center;
+    padding-top:clamp(52px,6vh,88px);padding-bottom:clamp(56px,7vh,96px);min-height:min(860px,92vh);
   }
   .portada h1{
-    color:#fff;font-size:clamp(2.9rem,8vw,5.2rem);font-weight:900;
+    color:#fff;font-size:clamp(3.2rem,6.2vw,7rem);font-weight:900;
     letter-spacing:.02em;margin:0 0 .1em;
     text-shadow:4px 4px 0 var(--rosa-osc);
   }
@@ -72,9 +72,10 @@
     font-size:clamp(1rem,2.6vw,1.3rem);font-weight:700;letter-spacing:.28em;
     text-transform:uppercase;color:var(--ambar);margin:0 0 1em;
   }
-  .portada p{color:#e9d8c8;max-width:34em}
+  .portada p{color:#e9d8c8;max-width:38em;font-size:1.08em}
   .portada figure{margin:0}
   .portada figure img{
+    width:100%;aspect-ratio:1280/692;object-fit:cover;background:var(--tinta-2);
     border:3px solid #f7ead9;border-radius:10px;
     box-shadow:10px 10px 0 var(--rosa-osc);
   }
@@ -82,7 +83,7 @@
   .descargas{display:flex;gap:12px;flex-wrap:wrap;margin:26px 0 10px}
   .btn{
     display:inline-block;text-decoration:none;font-weight:800;border-radius:10px;
-    padding:14px 22px;font-size:1.02rem;border:2px solid transparent;
+    padding:16px 26px;font-size:1.08rem;border:2px solid transparent;
   }
   .btn small{display:block;font-weight:600;font-size:.8rem;opacity:.85}
   .btn-exe{background:var(--rosa);color:#fff}
@@ -97,7 +98,7 @@
   .cifras div span{font-size:.85rem;color:#cbb49f}
 
   /* ---------- secciones ---------- */
-  section{padding:64px 0}
+  section{padding:clamp(56px,7vh,96px) 0}
   section.alterna{background:var(--papel-2)}
   section.oscura{background:var(--tinta);color:#e9d8c8}
   section.oscura h2,section.oscura h3{color:#fff}
@@ -116,7 +117,7 @@
   }
   .ciudades li.pueblo{background:transparent;border-color:var(--linea);color:var(--suave);font-weight:600}
 
-  .tarjetas{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:28px}
+  .tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;margin-top:28px}
   .tarjeta{background:#fff;border:2px solid var(--tinta);border-radius:12px;padding:20px}
   .tarjeta p{margin:0;color:var(--suave);font-size:.97rem}
   .tarjeta .num{
@@ -124,7 +125,7 @@
     border-radius:8px;padding:1px 10px;margin-bottom:10px;font-size:.9rem;
   }
 
-  .galeria{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:28px}
+  .galeria{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;margin-top:28px}
   .galeria figure{margin:0}
   .galeria button{padding:0;border:0;background:none;cursor:zoom-in;width:100%}
   .galeria img{border:2px solid var(--tinta);border-radius:10px;aspect-ratio:1280/692;object-fit:cover;width:100%}
@@ -217,26 +218,28 @@
       sigues el GPS hasta Valencia y, si te portas mal, la policía te persigue hasta Sevilla.
       Sin instalar nada raro y pensado para que vaya fluido en un PC modesto como el mío.</p>
       <div class="descargas">
-        <a class="btn btn-exe" data-enlace="exe" href="#">Descargar para Windows
+        <a class="btn btn-exe" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE.exe" download>Descargar para Windows
           <small>VICE-STATE.exe · portable, sin instalar</small></a>
-        <a class="btn btn-exe" data-enlace="macArm" href="#">Descargar para Mac
+        <a class="btn btn-exe" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE-Mac-arm64.zip" download>Descargar para Mac
           <small>Apple Silicon (M1/M2/M3/M4) · también hay versión Intel abajo</small></a>
-        <a class="btn btn-exe" data-enlace="linux" href="#">Descargar para Linux
+        <a class="btn btn-exe" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE-Linux.AppImage" download>Descargar para Linux
           <small>VICE-STATE-Linux.AppImage · doble clic y a jugar</small></a>
-        <a class="btn btn-html" data-enlace="html" href="#">Versión navegador
+        <a class="btn btn-html" href="#jugar">Jugar en el navegador
+          <small>Sin descargar nada · directo en esta web</small></a>
+        <a class="btn btn-html" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE-JUGAR.html" download>Descargar versión navegador
           <small>VICE-STATE-JUGAR.html · un solo archivo, funciona sin internet</small></a>
       </div>
       <p class="nota-descarga">Gratis. Sin cuentas, sin anuncios y sin pagar nada dentro del juego.</p>
       <div class="cifras">
         <div><b>9</b><span>ciudades grandes</span></div>
         <div><b>2</b><span>protagonistas jugables</span></div>
-        <div><b>6</b><span>misiones con historia</span></div>
+        <div><b>91</b><span>misiones · 5 capítulos</span></div>
         <div><b>~2,5 km</b><span>de España en miniatura</span></div>
         <div><b>🥔</b><span>modo PC PATATA incluido</span></div>
       </div>
     </div>
     <figure>
-      <img src="assets/menu-principal.webp" width="1280" height="692"
+      <img src="assets/menu-principal.webp" onerror="this.onerror=null;this.src='assets/menu-principal.jpg'" width="1280" height="692" fetchpriority="high"
            alt="Menú principal de VICE STATE sobre una ciudad al atardecer, con los botones Continuar, Nueva partida, Configuración y Controles">
       <figcaption>El menú real del juego, tal cual sale al abrirlo. Todas las capturas de esta página son del juego, sin retoques.</figcaption>
     </figure>
@@ -248,11 +251,11 @@
     <div>
       <p class="kicker">Qué es esto</p>
       <h2>Marco y Lola, encargos turbios y media España por carretera</h2>
-      <p>En la <strong>v0.5</strong> la calle está viva: habla con cualquier persona (E), negocia o pelea con bandas inventadas, roba coches ocupados con forcejeo animado y entra caminando en <strong>todos los edificios</strong> por su puerta, sin pantallas de carga. Las personas y los coches son realistas (avatares Rocketbox y coches genéricos con marcas inventadas: Velmara, Nortea, Korda, Perea y Solmoto) y juegas con los dos: <strong>Marco Vidal</strong> y
+      <p>En la <strong>v0.6</strong> hay <strong>91 misiones en 5 capítulos</strong> y la carga nunca se queda colgada (progreso por fases y modo seguro). La calle está viva: habla con cualquier persona (E), negocia o pelea con bandas inventadas, roba coches ocupados con forcejeo animado y entra caminando en <strong>todos los edificios</strong> por su puerta, sin pantallas de carga. Las personas y los coches son realistas (avatares Rocketbox y coches genéricos con marcas inventadas: Velmara, Nortea, Korda, Perea y Solmoto) y juegas con los dos: <strong>Marco Vidal</strong> y
       <strong>Lola Ferrer</strong>, pareja criminal original. Pulsa <kbd>Tab</kbd> (o sus retratos
       en el HUD) y la cámara sube al mapa y baja hasta el otro. Cada uno conserva su posición,
       su coche, su salud y su chaleco; el dinero es compartido. <strong>Rocco</strong> complica
-      los encargos y la historia son <strong>6 misiones que alternan protagonista</strong>:
+      los encargos y la historia son <strong>91 misiones en 5 capítulos que alternan protagonista</strong>:
       entregas con tiempo, un robo con persecución, paquetes escondidos, una carrera y un
       maletín final que decide Lola.</p>
       <p>Entre misión y misión, el mapa es tuyo: camina, roba un coche, entra en cualquier edificio,
@@ -502,7 +505,7 @@
       <strong>Poly Haven</strong> (CC0) y motor <strong>Three.js</strong> (MIT).
       El resto —mapa, misiones, GUI, radio y código— es de SoyHckrcitoo.
       El código y las descargas viven en
-      <a data-enlace="repo" href="#">el repositorio de GitHub</a>.</p>
+      el repositorio de GitHub.</p>
     </div>
   </div>
 </section>
@@ -514,21 +517,40 @@
     <p>Elige tu sistema: Windows, Mac, Linux o el archivo único para navegador.
     Todas son el juego completo, gratis y sin cuentas.</p>
     <div class="descargas">
-      <a class="btn btn-exe" data-enlace="exe" href="#">Windows
+      <a class="btn btn-exe" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE.exe" download>Windows
         <small>VICE-STATE.exe · portable, sin instalar</small></a>
-      <a class="btn btn-exe" data-enlace="macArm" href="#">Mac Apple Silicon
+      <a class="btn btn-exe" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE-Mac-arm64.zip" download>Mac Apple Silicon
         <small>VICE-STATE-Mac-arm64.zip · M1/M2/M3/M4</small></a>
-      <a class="btn btn-exe" data-enlace="macX64" href="#">Mac Intel
+      <a class="btn btn-exe" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE-Mac-x64.zip" download>Mac Intel
         <small>VICE-STATE-Mac-x64.zip · Mac con procesador Intel</small></a>
-      <a class="btn btn-exe" data-enlace="linux" href="#">Linux AppImage
+      <a class="btn btn-exe" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE-Linux.AppImage" download>Linux AppImage
         <small>VICE-STATE-Linux.AppImage · doble clic</small></a>
-      <a class="btn btn-exe" data-enlace="linuxTar" href="#">Linux tar.gz
+      <a class="btn btn-exe" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE-Linux.tar.gz" download>Linux tar.gz
         <small>VICE-STATE-Linux.tar.gz · descomprimir y ejecutar</small></a>
-      <a class="btn btn-html" data-enlace="html" href="#">Versión navegador
+      <a class="btn btn-html" href="https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.6/VICE-STATE-JUGAR.html" download>Versión navegador
         <small>VICE-STATE-JUGAR.html · funciona sin internet</small></a>
     </div>
     <p class="nota-descarga">¿Prefieres ver el código o las versiones anteriores?
-      Están en <a data-enlace="repo" href="#" style="color:var(--ambar)">GitHub</a>.</p>
+      Se descargan directos desde los botones de esta web.</p>
+  </div>
+</section>
+
+<section id="jugar" class="oscura">
+  <div class="wrap">
+    <p class="kicker">Sin descargar</p>
+    <h2>Jugar en el navegador</h2>
+    <p>El juego completo, embebido en esta web. Pulsa y carga aquí mismo
+    (unos 16 MB; si tu PC es flojo, la descarga de Windows o el modo
+    PC PATATA dentro del juego van mejor).</p>
+    <div class="descargas">
+      <button class="btn btn-exe" id="btnJugar" type="button">▶ Jugar aquí</button>
+      <a class="btn btn-html" href="jugar.html" target="_blank" rel="noopener">Abrir a pantalla completa</a>
+    </div>
+    <div id="juegoMarco" hidden>
+      <iframe id="juegoIframe" title="VICE STATE jugable en el navegador"
+        style="width:100%;aspect-ratio:16/9;border:3px solid #f7ead9;border-radius:12px;background:#160b24"
+        allow="fullscreen; autoplay" loading="lazy"></iframe>
+    </div>
   </div>
 </section>
 
@@ -537,7 +559,6 @@
     <span><strong style="color:#fff">VICE STATE</strong> — un juego de SoyHckrcitoo</span>
     <span class="derecha">
       <a href="https://www.youtube.com/@SoyHckrcitoo">YouTube @SoyHckrcitoo</a> ·
-      <a data-enlace="repo" href="#">GitHub</a>
     </span>
   </div>
 </footer>
@@ -548,25 +569,14 @@
 </dialog>
 
 <script>
-/* ================================================================
-   ENLACES DE DESCARGA — EDITA SOLO ESTE BLOQUE
-   ----------------------------------------------------------------
-   Cuando publiques la release en GitHub, comprueba que estas URL
-   coinciden con los archivos subidos. Si cambia la versión
-   (v0.2 -> v0.5) o el nombre de un archivo, cámbialo aquí y todos
-   los botones de la página se actualizan solos.
-   ================================================================ */
-const ENLACES = {
-  exe:  "https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.5/VICE-STATE.exe",
-  macArm: "https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.5/VICE-STATE-Mac-arm64.zip",
-  macX64: "https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.5/VICE-STATE-Mac-x64.zip",
-  linux: "https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.5/VICE-STATE-Linux.AppImage",
-  linuxTar: "https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.5/VICE-STATE-Linux.tar.gz",
-  html: "https://github.com/SoyHckrcitoo/Vice-State/releases/download/v0.5/VICE-STATE-JUGAR.html",
-  repo: "https://github.com/SoyHckrcitoo/Vice-State"
-};
-document.querySelectorAll("[data-enlace]").forEach(function (a) {
-  a.href = ENLACES[a.dataset.enlace];
+/* Descargas directas a los assets de la release v0.6 (href en cada botón):
+   pulsan y descargan, sin pasar por ninguna página de GitHub. */
+document.getElementById("btnJugar").addEventListener("click", function () {
+  var marco = document.getElementById("juegoMarco");
+  var iframe = document.getElementById("juegoIframe");
+  marco.hidden = false;
+  if (!iframe.src) iframe.src = "jugar.html";
+  marco.scrollIntoView({behavior:"smooth", block:"center"});
 });
 
 /* Comparador Alta / Patata */
