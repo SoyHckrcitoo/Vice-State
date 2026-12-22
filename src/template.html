@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VICE STATE v0.6 — Marco y Lola</title>
+<title>VICE STATE v0.6.1 — Marco y Lola</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{width:100%;height:100%;overflow:hidden;background:#160b24;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#fff}
@@ -28,6 +28,15 @@
   #speedNum{font-size:52px;font-weight:800;line-height:.95}
   #speedUnit{font-size:14px;font-weight:700;letter-spacing:2px;color:#ffd9ec}
   #carInfo{font-size:13px;font-weight:600;color:#cfefff;margin-top:2px}
+  #fuelWrap{width:170px;height:10px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.45);border-radius:99px;margin:5px 0 0 auto;overflow:hidden}
+  #fuelBar{height:100%;width:80%;background:linear-gradient(90deg,#ff5c39,#ffd23f,#7dffb0);border-radius:99px;transition:width .25s}
+  #fuelLabel{font-size:12px;font-weight:800;color:#ffe9a8;margin-top:2px}
+  #inventoryMenu{background:rgba(10,4,24,.55)}
+  .invGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:14px 0}
+  .invItem{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:12px;text-align:left}
+  .invItem b{display:block;font-size:16px}.invItem span{color:#cdbfe8;font-size:13px;line-height:1.35;display:block;margin:4px 0 9px}
+  .invItem button{background:#ff409f;color:#fff;border:0;border-radius:99px;padding:6px 14px;font-weight:800;cursor:pointer}
+  .invItem button:disabled{opacity:.35;cursor:default}
   #missionBox{position:absolute;left:50%;top:18px;transform:translateX(-50%);max-width:min(640px,86vw);text-align:center;background:rgba(16,8,32,.62);border:1px solid rgba(255,158,203,.45);border-radius:12px;padding:9px 18px 10px;backdrop-filter:blur(3px)}
   #missionTitle{font-size:12px;font-weight:800;letter-spacing:2.5px;color:#ff9ecb;text-transform:uppercase}
   #missionText{font-size:17px;font-weight:600;margin-top:1px}
@@ -130,11 +139,11 @@
   </div>
   <div id="heroSwitch">
     <div id="heroWheel">
-      <button class="heroBtn active" id="btnMarco" title="Marco Vidal (Tab)"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#0b3b4a"/><path d="M18 100 L26 68 Q50 58 74 68 L82 100 Z" fill="#0fb5ba"/><path d="M42 66 L50 100 L58 66 L50 60 Z" fill="#f4f6f8"/><circle cx="50" cy="42" r="19" fill="#c98a5e"/><path d="M31 40 Q33 20 50 20 Q67 20 69 40 L62 30 Q50 25 38 30 Z" fill="#1c1410"/><rect x="29" y="24" width="42" height="8" rx="4" fill="#ff409f"/><rect x="34" y="42" width="32" height="6" rx="3" fill="#101418"/></svg></button>
-      <button class="heroBtn" id="btnLola" title="Lola Ferrer (Tab)"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#3a1030"/><path d="M24 100 L30 62 Q50 54 70 62 L76 100 Z" fill="#d62478"/><path d="M28 78 L14 100 L30 100 Z M72 78 L86 100 L70 100 Z" fill="#4a2c14"/><circle cx="50" cy="42" r="18" fill="#f2c49b"/><path d="M30 78 Q26 30 50 22 Q74 30 70 78 L62 78 Q66 44 58 34 Q50 29 42 34 Q34 44 38 78 Z" fill="#4a2c14"/><circle cx="43" cy="43" r="2.4" fill="#241145"/><circle cx="57" cy="43" r="2.4" fill="#241145"/><path d="M44 54 Q50 58 56 54" stroke="#b8542e" stroke-width="3" fill="none" stroke-linecap="round"/></svg></button>
+      <button class="heroBtn active" id="btnMarco" title="Marco Vidal (N)"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#0b3b4a"/><path d="M18 100 L26 68 Q50 58 74 68 L82 100 Z" fill="#0fb5ba"/><path d="M42 66 L50 100 L58 66 L50 60 Z" fill="#f4f6f8"/><circle cx="50" cy="42" r="19" fill="#c98a5e"/><path d="M31 40 Q33 20 50 20 Q67 20 69 40 L62 30 Q50 25 38 30 Z" fill="#1c1410"/><rect x="29" y="24" width="42" height="8" rx="4" fill="#ff409f"/><rect x="34" y="42" width="32" height="6" rx="3" fill="#101418"/></svg></button>
+      <button class="heroBtn" id="btnLola" title="Lola Ferrer (N)"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#3a1030"/><path d="M24 100 L30 62 Q50 54 70 62 L76 100 Z" fill="#d62478"/><path d="M28 78 L14 100 L30 100 Z M72 78 L86 100 L70 100 Z" fill="#4a2c14"/><circle cx="50" cy="42" r="18" fill="#f2c49b"/><path d="M30 78 Q26 30 50 22 Q74 30 70 78 L62 78 Q66 44 58 34 Q50 29 42 34 Q34 44 38 78 Z" fill="#4a2c14"/><circle cx="43" cy="43" r="2.4" fill="#241145"/><circle cx="57" cy="43" r="2.4" fill="#241145"/><path d="M44 54 Q50 58 56 54" stroke="#b8542e" stroke-width="3" fill="none" stroke-linecap="round"/></svg></button>
     </div>
     <div id="heroName">Marco Vidal</div>
-    <div id="heroHint"><span class="key">Tab</span> cambiar</div>
+    <div id="heroHint"><span class="key">N</span> cambiar · <span class="key">Tab</span> inventario</div>
   </div>
   <div id="toast"></div>
   <div id="subtitle" class="hidden"></div>
@@ -143,7 +152,7 @@
   <div id="dialogue" class="hidden"><div id="dialogueName"></div><div id="dialogueText"></div><div id="dialogueOptions"></div></div>
   <div id="speedo" class="hidden">
     <div><span id="speedNum">0</span> <span id="speedUnit">KM/H</span></div>
-    <div id="carInfo"></div>
+    <div id="carInfo"></div><div id="fuelWrap"><div id="fuelBar"></div></div><div id="fuelLabel">⛽ —</div>
   </div>
 </div>
 
@@ -155,7 +164,7 @@
     <button class="btn" id="btnNew">Nueva partida</button>
     <button class="btn" id="btnSettings">Configuración</button>
     <button class="btn" id="btnControls">Controles</button>
-    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.6 · 91 misiones en 5 capítulos · Tab cambiar · E hablar · F coche · V puñetazo</div>
+    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.7 · 91 misiones en 5 capítulos · Tab inventario · N cambiar · E hablar · F coche · V cámara</div>
   </div>
 </div>
 
@@ -204,24 +213,34 @@
   </div>
 </div>
 
+<div id="inventoryMenu" class="overlay hidden">
+  <div class="panel" style="width:min(720px,94vw)">
+    <h2>🎒 Inventario</h2>
+    <div id="invSummary" style="font-weight:700;color:#cdbfe8"></div>
+    <div id="invGrid" class="invGrid"></div>
+    <button class="btn small" id="btnInvClose">Cerrar (Tab)</button>
+  </div>
+</div>
+
 <div id="controlsMenu" class="overlay hidden">
   <div class="panel">
     <h2>Controles</h2>
     <table class="controlsTable">
       <tr><td>W A S D</td><td>Moverte / conducir</td></tr>
       <tr><td>Ratón</td><td>Cámara (clic para capturarlo) · rueda: zoom</td></tr>
-      <tr><td>Flechas / Q E</td><td>Girar la cámara sin ratón</td></tr>
-      <tr><td>Tab</td><td>Cambiar de protagonista: Marco Vidal ⇄ Lola Ferrer</td></tr>
+      <tr><td>Flechas</td><td>Girar la cámara sin ratón</td></tr>
+      <tr><td>Tab</td><td>Inventario (comida, herramientas, llaves…)</td></tr>
+      <tr><td>N</td><td>Cambiar de protagonista: Marco Vidal ⇄ Lola Ferrer</td></tr>
       <tr><td>Shift</td><td>Correr a pie</td></tr>
-      <tr><td>C / Ctrl</td><td>Agacharse a pie (en coche, C cambia la cámara)</td></tr>
+      <tr><td>Ctrl / C</td><td>Agacharse a pie. En pantalla completa y en el .exe, Ctrl+WASD no abre nada fuera</td></tr>
       <tr><td>Espacio</td><td>Saltar a pie · freno de mano en coche</td></tr>
       <tr><td>F</td><td>Entrar / salir de un coche</td></tr>
       <tr><td>E</td><td>Hablar con cualquier persona / interactuar (puertas, taller, gasolinera)</td></tr>
       <tr><td>1–4</td><td>Elegir respuesta en una conversación</td></tr>
-      <tr><td>V</td><td>Puñetazo a pie</td></tr>
+      <tr><td>V</td><td>Cámara: tercera lejos / cerca / primera persona (en coche: capó y cinematográfica)</td></tr>
+      <tr><td>Clic izquierdo / Q</td><td>Puñetazo a pie</td></tr>
       <tr><td>F (coche ocupado)</td><td>Robar el coche: puerta, conductor y forcejeo (muévete para cancelar)</td></tr>
-      <tr><td>C</td><td>Cámara: tercera persona / capó / cinematográfica</td></tr>
-      <tr><td>R</td><td>Radio del coche (3 emisoras + apagado)</td></tr>
+            <tr><td>R</td><td>Radio del coche (3 emisoras + apagado)</td></tr>
       <tr><td>M</td><td>Mapa completo</td></tr>
       <tr><td>P / Esc</td><td>Pausa</td></tr>
       <tr><td>F3</td><td>Mostrar FPS</td></tr>
