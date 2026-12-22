@@ -32,7 +32,7 @@ app.whenReady().then(async () => {
       console.log("WARN", message.slice(0, 220));
   });
   const ev = expr => win.webContents.executeJavaScript(expr, true);
-  const state = () => ev("__VICE__.state()");
+  const state = async () => { try { return await ev("typeof __VICE__==='undefined'?{mode:'booting',frames:0,charsReady:false,carsReady:false}:__VICE__.state()"); } catch(e) { return {mode:"booting",frames:0,charsReady:false,carsReady:false}; } };
   async function waitFor(label, fn, timeout = 120000) {
     const t0 = Date.now();
     let st = await state();

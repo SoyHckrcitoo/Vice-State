@@ -1,4 +1,4 @@
-# VICE STATE v0.5 — NPCs vivos, robo de coche e interiores en todos los edificios
+# VICE STATE v0.6 — 91 misiones, 5 capítulos y arranque seguro
 
 Mundo abierto original de **SoyHckrcitoo** con **doble protagonista**:
 **Marco Vidal** y **Lola Ferrer**, pareja criminal propia. Pulsa **Tab** (o los
@@ -64,7 +64,32 @@ armadura, misión, posición, coche y configuración.
 | F3 | Mostrar FPS |
 | F11 | Pantalla completa (app de Windows) |
 
-## Qué hay en v0.5
+## Qué hay en v0.6
+
+- **Arranque que nunca se queda en «Cargando España…»**: progreso real por
+  fases con barra, captura de errores de arranque con la causa en pantalla,
+  botones de reintentar / **modo seguro** (PC PATATA, sin modelos realistas
+  y sin leer el guardado) / borrar guardado, watchdog de 45 s sin progreso,
+  guardados corruptos saneados en vez de bloquear, modelos que cargan
+  después del menú y troceados (si uno falla se juega con el procedural) y
+  calidad Media por defecto en Intel UHD integrada para que el primer frame
+  no cuelgue el driver.
+- **Historia completa: 91 misiones principales en 5 capítulos** originales
+  (1 La bolsa común, 2 Rutas del norte, 3 Neón y meseta, 4 Sur caliente,
+  5 España entera). Tipos variados: entrega, persecución, robo, escolta,
+  carrera, infiltración en interior, defensa, negociación con diálogo,
+  huida de la policía, golpe con preparación, reconocimiento y recogida
+  múltiple, repartidos por ciudades y pueblos, alternando Marco/Lola, con
+  complicaciones (contrarreloj, emboscada de banda, estrellas).
+  **Honestidad de autoría:** las 6 primeras y la 91 son autorales; las 84
+  restantes se generan por plantillas variadas (tipo, lugar, contacto,
+  carga, complicación y diálogo cambian en cada una; no son 84 copias).
+- **Selector de misiones en pausa**: registro por capítulos con hechas,
+  actual y bloqueadas; repetir una hecha no pierde el progreso de historia.
+- Si tu guardado era de la v0.5 con la historia «terminada» en la misión 6,
+  al continuar sigues en la 7: la historia nueva continúa.
+
+## Qué había en v0.5
 
 - **IA de NPCs por arquetipos**: ciudadanos que huyen, graban con el móvil,
   miran o llaman a la policía; valientes que se encaran y pegan; bandas
