@@ -115,8 +115,16 @@ async function createWindow() {
     }
   });
 
-  // F11 pantalla completa, Esc sale.
+  // F11 pantalla completa, Esc sale. Ctrl+WASD y demás atajos con
+  // Ctrl quedan dentro del juego (agacharse), nunca fuera.
   mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.control || input.meta) {
+      // Se deja pasar la tecla al juego pero sin acción del sistema:
+      // Electron no tiene menú (Menu null), así que Ctrl+W/A/S no
+      // cierra ni selecciona nada fuera de la ventana.
+      if (['w','a','s','d','q','r','t','n','p'].includes(String(input.key).toLowerCase()))
+        event.preventDefault();
+    }
     if (input.type !== 'keyDown') return;
     if (input.key === 'F11') {
       mainWindow.setFullScreen(!mainWindow.isFullScreen());
