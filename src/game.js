@@ -1,5 +1,5 @@
 /* ============================================================
-   VICE STATE v0.5 — mundo abierto original de SoyHckrcitoo
+   VICE STATE v0.6 — mundo abierto original de SoyHckrcitoo
    España entera en miniatura jugable con DOBLE PROTAGONISTA:
    Marco Vidal y Lola Ferrer, pareja criminal original (Tab para
    cambiar; cada uno conserva posición, coche, salud y chaleco;
@@ -12,6 +12,9 @@
    Escalado FSR (render interno reducido + nitidez) para ganar
    FPS: DLSS es solo de NVIDIA RTX y no existe en Intel UHD.
    ============================================================ */
+;(async()=>{
+const bootPhase=(pct,text)=>window.__viceBoot?window.__viceBoot.setPhase(pct,text):Promise.resolve();
+await bootPhase(8,"Preparando España");
 const $ = id => document.getElementById(id);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp = (a,b,t)=>a+(b-a)*t;
@@ -129,7 +132,7 @@ function inSpain(x,z){
 const S = {
   mode:"menu",            // menu | foot | car | interior
   paused:false, mapOpen:false, choiceOpen:false, dialogueOpen:false,
-  gangPeaceT:0, shotsFired:0, sideErrand:null,
+  gangPeaceT:0, shotsFired:0, sideErrand:null, replay:null, replayStep:0,
   money:250, health:100, armor:50, stars:0, mission:0, step:0, storyDone:false,
   timeH:18.65,            // hora del día (atardecer al empezar)
   raining:false, rainAmt:0, weatherTimer:60,
@@ -170,7 +173,7 @@ function saveGame(silent){
   try{
     syncHeroFromPlayer();
     const car = player.car;
-    const data={version:3,money:S.money,health:S.health,armor:S.armor,mission:S.mission,step:S.step,storyDone:S.storyDone,
+    const data={version:4,money:S.money,health:S.health,armor:S.armor,mission:S.mission,step:S.step,storyDone:S.storyDone,
       timeH:S.timeH,settings:S.settings,playTime:S.playTime,
       active:S.hero,
       heroes:{marco:heroSnapshot(HEROES.marco),lola:heroSnapshot(HEROES.lola)},
@@ -181,7 +184,50 @@ function saveGame(silent){
     return true;
   }catch(e){ if(!silent) toast("No se pudo guardar"); return false; }
 }
-function loadSave(){ try{const d=localStorage.getItem(SAVE_KEY);return d?JSON.parse(d):null;}catch(e){return null;} }
+function sanitizeSave(d){
+  if(!d||typeof d!=="object"||Array.isArray(d))return null;
+  const num=(v,def,min,max)=>{v=Number(v);return Number.isFinite(v)?clamp(v,min,max):def;};
+  const out={version:4,money:num(d.money,250,0,99999999),health:num(d.health,100,1,100),
+    armor:num(d.armor,50,0,100),mission:Math.floor(num(d.mission,0,0,10000)),
+    step:Math.floor(num(d.step,0,0,20)),storyDone:!!d.storyDone,
+    timeH:num(d.timeH,18.65,0,24),playTime:num(d.playTime,0,0,1e9),
+    active:d.active==="lola"?"lola":"marco",settings:null,heroes:null,pos:null,car:null};
+  if(d.settings&&typeof d.settings==="object"){
+    const s=d.settings;
+    out.settings={quality:["baja","media","alta"].includes(s.quality)?s.quality:"media",
+      patata:!!s.patata,res:[0.6,0.8,1].includes(Number(s.res))?Number(s.res):1,
+      fsr:["no","calidad","equilibrado","rendimiento","ultra"].includes(s.fsr)?s.fsr:"equilibrado",
+      weather:["auto","sol","lluvia"].includes(s.weather)?s.weather:"auto",
+      volMaster:num(s.volMaster,80,0,100),volEngine:num(s.volEngine,80,0,100),
+      volAmbient:num(s.volAmbient,60,0,100),volRadio:num(s.volRadio,70,0,100),
+      showFps:!!s.showFps};
+  }
+  const cleanCar=c=>{
+    if(!c||typeof c!=="object")return null;
+    const types=["deportivo","berlina","compacto","familiar","suv","pickup","furgoneta","policia","taxi","moto"];
+    if(!types.includes(c.type))return null;
+    return {type:c.type,color:num(c.color,0xe23b3b,0,0xffffff),
+      x:num(c.x,34,-1400,1400),z:num(c.z,-28,-1100,1100),
+      heading:num(c.heading,0,-20,20),health:num(c.health,100,1,100)};
+  };
+  const cleanHero=h=>{
+    if(!h||typeof h!=="object")return null;
+    return {x:num(h.x,34,-1400,1400),z:num(h.z,-28,-1100,1100),
+      heading:num(h.heading,0,-20,20),health:num(h.health,100,1,100),
+      armor:num(h.armor,50,0,100),inCar:!!h.inCar,car:cleanCar(h.car)};
+  };
+  if(d.heroes&&typeof d.heroes==="object")
+    out.heroes={marco:cleanHero(d.heroes.marco),lola:cleanHero(d.heroes.lola)};
+  if(d.pos&&typeof d.pos==="object")
+    out.pos={x:num(d.pos.x,34,-1400,1400),z:num(d.pos.z,-28,-1100,1100)};
+  out.car=cleanCar(d.car);
+  return out;
+}
+function loadSave(){
+  if(window.__viceSafe)return null;
+  try{const d=localStorage.getItem(SAVE_KEY);return d?sanitizeSave(JSON.parse(d)):null;}
+  catch(e){return null;}
+}
 let autosaveTimer=45;
 
 /* ============================================================
@@ -289,7 +335,23 @@ function radioTick(){
 /* ============================================================
    ESCENA
    ============================================================ */
-const renderer=new THREE.WebGLRenderer({canvas:$("gl"),antialias:true,powerPreference:"high-performance"});
+await bootPhase(14,"Encendiendo la gráfica (WebGL)");
+let renderer;
+try{
+  renderer=new THREE.WebGLRenderer({canvas:$("gl"),antialias:true,powerPreference:"high-performance"});
+}catch(e1){
+  try{ // gráfica integrada floja / driver quisquilloso: opciones mínimas
+    renderer=new THREE.WebGLRenderer({canvas:$("gl"),antialias:false,powerPreference:"low-power"});
+  }catch(e2){
+    throw new Error("WebGL no está disponible en este navegador o gráfica. Activa la aceleración por hardware en los ajustes del navegador y reintenta. Detalle: "+(e2.message||e1.message||e2));
+  }
+}
+$("gl").addEventListener("webglcontextlost",ev=>{
+  ev.preventDefault();
+  if(window.__viceBoot&&!window.__viceBoot.done)
+    window.__viceBoot.fail(new Error("La gráfica ha perdido el contexto WebGL al arrancar (driver o memoria)."));
+  else toast("La gráfica se ha reiniciado: recarga el juego si la pantalla se queda negra");
+});
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 try{ // GPU por software (tests/VM) o PC muy flojo: arrancar ligero
   const gl=renderer.getContext(),ext=gl.getExtension("WEBGL_debug_renderer_info");
@@ -298,6 +360,10 @@ try{ // GPU por software (tests/VM) o PC muy flojo: arrancar ligero
   window.__softwareGPU=/swiftshader|software|llvmpipe/i.test(gpu);
   if(window.__softwareGPU){
     S.settings.quality="baja";S.settings.fsr="rendimiento";
+  }else if(/intel.*(uhd|hd graphics|iris)/i.test(gpu)){
+    // Intel integrada (el HP de Hckrcitoo): Alta de primeras puede
+    // colgar el primer frame; Media + FSR arranca seguro y se puede subir.
+    S.settings.quality="media";S.settings.fsr="equilibrado";
   }
 }catch(e){}
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
@@ -634,6 +700,7 @@ function signTex(text,bg,fg){
   });
 }
 
+await bootPhase(24,"Pintando España");
 /* ---------- Mapa de España (canvas) + suelo de Madrid ----------
    mapCanvas: España entera para minimapa/mapa completo y textura
    del terreno. El suelo detallado de Madrid usa su propio canvas. */
@@ -1065,6 +1132,7 @@ function groundHeightAt(x,z,curY){
   return y;
 }
 
+await bootPhase(38,"Levantando ciudades y edificios");
 /* --- Edificios: un InstancedMesh para todos --- */
 const buildingData=[];
 const PASTEL=[0xf6e3ce,0xf2c9bb,0xbfe3dd,0xf7d9a8,0xe8b7d4,0xc9d6f2,0xf4f1e6,0xa8d8c8];
@@ -1756,6 +1824,7 @@ const lampGlowPtsObj=new THREE.Points(lampGlowGeo,lampGlowMat);scene.add(lampGlo
   terrace(PLACES.restaurante.x-2,PLACES.restaurante.z+14.5);
   terrace(PLACES.discoteca.x,PLACES.discoteca.z+14);
 }
+await bootPhase(50,"Costa, campo y montañas");
 /* ---------- Costa y campo v0.3 ----------
    Arena mojada brillante + franjas de espuma animadas en Valencia,
    Málaga y Palma; parcelas de cultivo con surcos, caminos de tierra,
@@ -2847,6 +2916,7 @@ const player={
   mesh:makePerson({skin:0xc98a5e,shirt:0x0fb5ba,pants:0x24304a,hair:0x1c1410,cap:0xff409f,shades:true,scale:1})
 };
 scene.add(player.mesh.group);
+await bootPhase(62,"Marco y Lola");
 /* ---------- DOBLE PROTAGONISTA (v0.3) ----------
    Marco Vidal y Lola Ferrer, originales. Cada uno conserva su
    posición, su coche cercano, su salud y su chaleco; el dinero
@@ -2955,15 +3025,20 @@ const PED_MODELS_M=["ped-m1","ped-m2","ped-m4","security"];
 const PED_MODELS_F=["ped-f1","ped-f2","ped-f3"];
 const charLib={ready:false,bodies:{},anims:{}};
 function loadCharacters(){
+  if(window.__viceSafe){window.__charsReady=false;return;}
   if(typeof CHAR_DATA==="undefined"||typeof GLTFLoader==="undefined")return;
   const loader=new GLTFLoader();
-  if(typeof MeshoptDecoder!=="undefined")loader.setMeshoptDecoder(MeshoptDecoder);
+  try{if(typeof MeshoptDecoder!=="undefined")loader.setMeshoptDecoder(MeshoptDecoder);}catch(e){console.warn("meshopt no disponible",e);}
   const keys=Object.keys(CHAR_DATA.models);
-  let pending=keys.length+2;
-  const doneOne=()=>{if(--pending===0&&Object.keys(charLib.bodies).length){
-    charLib.ready=true;swapAllCharacters();}};
+  let pending=keys.length+2,finished=false;
+  const finish=()=>{if(finished)return;finished=true;
+    if(Object.keys(charLib.bodies).length){charLib.ready=true;
+      try{swapAllCharacters();}catch(e){console.warn("swap personajes",e);}}
+    window.__charsReady=charLib.ready;};
+  setTimeout(finish,25000); // un modelo colgado no bloquea el juego
+  const doneOne=()=>{if(--pending<=0)finish();};
   for(const g of ["male","female"]){
-    loader.parse(dataUriToBuffer(CHAR_DATA.anims[g]),"",gltf=>{
+    try{loader.parse(dataUriToBuffer(CHAR_DATA.anims[g]),"",gltf=>{
       for(const clip of gltf.animations){
         for(const track of clip.tracks){
           if(/pelvis|bip01$/i.test(track.name.split(".")[0])&&track.name.endsWith(".position")){
@@ -2974,15 +3049,17 @@ function loadCharacters(){
       }
       charLib.anims[g]=gltf.animations;doneOne();
     },err=>{console.warn("animaciones no cargadas",g,err);doneOne();});
+    }catch(e){console.warn("animaciones no cargadas",g,e);doneOne();}
   }
-  for(const key of keys){
-    loader.parse(dataUriToBuffer(CHAR_DATA.models[key]),"",gltf=>{
+  keys.forEach((key,ki)=>{setTimeout(()=>{ // troceado: no bloquear el menú
+    try{loader.parse(dataUriToBuffer(CHAR_DATA.models[key]),"",gltf=>{
       const box=new THREE.Box3().setFromObject(gltf.scene);
       charLib.bodies[key]={scene:gltf.scene,gender:CHAR_DATA.gender[key],
         height:box.max.y-box.min.y,minY:box.min.y};
       doneOne();
     },err=>{console.warn("personaje no cargado",key,err);doneOne();});
-  }
+    }catch(e){console.warn("personaje no cargado",key,e);doneOne();}
+  },ki*30);});
 }
 function dataUriToBuffer(uri){
   const b64=uri.split(",")[1];
@@ -3413,18 +3490,24 @@ function brandBadge(brand,model){
   _badgeCache[key]=m;return m;
 }
 function loadCarModels(){
+  if(window.__viceSafe){window.__carsReady=false;return;}
   if(typeof CAR_DATA==="undefined"||typeof GLTFLoader==="undefined")return;
   const loader=new GLTFLoader();
-  if(typeof MeshoptDecoder!=="undefined")loader.setMeshoptDecoder(MeshoptDecoder);
+  try{if(typeof MeshoptDecoder!=="undefined")loader.setMeshoptDecoder(MeshoptDecoder);}catch(e){console.warn("meshopt no disponible",e);}
   const keys=Object.keys(CAR_DATA);
-  let pending=keys.length;
-  for(const key of keys){
-    loader.parse(dataUriToBuffer(CAR_DATA[key]),"",gltf=>{
-      carLib.models[key]=gltf.scene;
-      if(--pending===0){carLib.ready=true;swapAllCars();}
-    },err=>{console.warn("coche no cargado",key,err);
-      if(--pending===0&&Object.keys(carLib.models).length){carLib.ready=true;swapAllCars();}});
-  }
+  let pending=keys.length,finished=false;
+  const finish=()=>{if(finished)return;finished=true;
+    if(Object.keys(carLib.models).length){carLib.ready=true;
+      try{swapAllCars();}catch(e){console.warn("swap coches",e);}}
+    window.__carsReady=carLib.ready;};
+  setTimeout(finish,25000);
+  const doneOne=()=>{if(--pending<=0)finish();};
+  keys.forEach((key,ki)=>{setTimeout(()=>{
+    try{loader.parse(dataUriToBuffer(CAR_DATA[key]),"",gltf=>{
+      carLib.models[key]=gltf.scene;doneOne();
+    },err=>{console.warn("coche no cargado",key,err);doneOne();});
+    }catch(e){console.warn("coche no cargado",key,e);doneOne();}
+  },ki*30);});
 }
 function makeModelCarMesh(type,color){
   const t=CAR_TYPES[type];
@@ -3646,6 +3729,7 @@ function spawnParkedCars(){
 }
 spawnParkedCars();
 
+await bootPhase(72,"Tráfico y peatones");
 /* ---------- Tráfico: circula por carriles del entramado ---------- */
 function trafficPath(){
   // ruta: entre nodos cercanos al jugador o vuelta a la manzana local
@@ -4152,6 +4236,7 @@ function updatePeds(dt){
   }
 }
 
+await bootPhase(80,"Policía y bandas");
 /* ---------- Policía y búsqueda ---------- */
 const officer=makePerson({skin:0xc98a5e,shirt:0x1a3a8f,pants:0x14264a,hair:0x1c1410,cap:0x1a3a8f,shades:true,scale:1.02});
 officer.group.visible=false;officer.baseY=0;scene.add(officer.group);
@@ -5062,17 +5147,186 @@ const MISSIONS=[
    {text:"Entrega el maletín",deliver:true,
     say:["Marco Vidal","Fin del trato, Lola. España entera es nuestra."]}]},
 ];
+
+/* ============================================================
+   HISTORIA COMPLETA v0.6: 91 misiones principales, 5 capítulos
+   originales. Las 6 primeras y la final (91) son autorales; las
+   84 restantes se generan por plantillas variadas (tipo, ciudad,
+   protagonista, contacto, carga, complicación y diálogo cambian
+   en cada una; no son copias con otro nombre). Nada copiado de
+   GTA VI: trama, capítulos y objetivos inventados para Marco,
+   Lola y Rocco recorriendo España en miniatura.
+   ============================================================ */
+const CHAPTERS=[
+ {name:"Capítulo 1 · La bolsa común",from:0,to:17,theme:"Marco y Lola montan su red de entregas y Rocco empieza a cobrar favores."},
+ {name:"Capítulo 2 · Rutas del norte",from:18,to:35,theme:"Bilbao, Pamplona y A Coruña: puertos, lluvia y la Marea Sur pisando los talones."},
+ {name:"Capítulo 3 · Neón y meseta",from:36,to:53,theme:"Madrid y Barcelona se disputan la ruta; Los del Neón quieren su parte."},
+ {name:"Capítulo 4 · Sur caliente",from:54,to:71,theme:"Sevilla, Granada y Málaga: carreras, golpes y la Meseta Crew en guerra abierta."},
+ {name:"Capítulo 5 · España entera",from:72,to:90,theme:"El golpe final contra Rocco: todas las rutas, todas las bandas, una última entrega."}
+];
+const MISSION_LOCS=[
+ {name:"Madrid",x:34,z:-28},{name:"Barcelona",x:812,z:-548},{name:"Valencia",x:780,z:80},
+ {name:"Sevilla",x:-540,z:580},{name:"Málaga",x:-280,z:730},{name:"Bilbao",x:190,z:-700},
+ {name:"A Coruña",x:-920,z:-640},{name:"Palma",x:1020,z:230},{name:"Las Palmas",x:-1080,z:810},
+ {name:"Zaragoza",x:430,z:-330},{name:"Alicante",x:690,z:340},{name:"Granada",x:-140,z:630},
+ {name:"Valladolid",x:-260,z:-330},{name:"Toledo",x:-70,z:300},{name:"Córdoba",x:-380,z:440},
+ {name:"Murcia",x:560,z:470},{name:"León",x:-560,z:-520},{name:"Burgos",x:60,z:-480},
+ {name:"Pamplona",x:520,z:-640},{name:"el Puerto de Valencia",x:872,z:182},
+ {name:"La Brasa",x:52,z:-31},{name:"el Taller Turbo Sur",x:-128,z:96},
+ {name:"la Discoteca Neón",x:-72,z:40},{name:"la Gasolinera Sol",x:668,z:128},
+ {name:"el aeródromo de Bilbao",x:128,z:-614}
+];
+const CONTACTS=["Nora","Nerea","Rubén","Marcos","Adrián","Carmen","Iker","Lucía","Pablo","Sofía","Hugo","Alba","Diego","Marta","Raúl","Elena"];
+const CARGOS=["un paquete sellado","una caja de repuestos","el maletín de las apuestas","documentos del taller","una mochila con efectivo","piezas de Falco GT","el libro de cuentas de Rocco","una caja de neones","llaves de un almacén","el trofeo de la carrera","medicinas para el barrio","una cámara con fotos comprometedoras"];
+const MISSION_TITLES={
+ entrega:["Entrega exprés","Paquete sin preguntas","Ruta caliente","Contra el reloj","El recado de {c}","Mercancía delicada"],
+ persecucion:["Caza en la autovía","No lo pierdas","El fugitivo de {l}","Pegado a su parachoques","Intercepción"],
+ robo:["Coche prestado","Llaves ajenas","El golpe del aparcamiento","Ruido de motor","Robo limpio"],
+ escolta:["Escolta hasta {l}","Que llegue entero","Convoy de uno","Protege el cargamento","A su ritmo"],
+ carrera:["Carrera ilegal","Rey de la autovía","Puntos de control","Apostado todo","Salida nocturna"],
+ infiltracion:["Entra sin hacer ruido","Puerta de atrás","Lo que hay dentro","Visita discreta","Ojos dentro"],
+ defensa:["Aguanta la zona","Defiende el punto","No pasarán","Territorio nuestro","Resiste"],
+ negociacion:["Hablar antes de pegar","Trato con {c}","Palabras o puños","El precio de la paz","Negociación tensa"],
+ huida:["Despista a la policía","Estrellas en el retrovisor","Huida por {l}","Sin sirenas","Desaparece"],
+ golpe:["El golpe de {l}","Preparación y golpe","Todo o nada","La caja fuerte","Plan de {c}"],
+ reconocimiento:["Vigila el punto","Ojos en {l}","Reconocimiento","Sin que te vean","Informe visual"],
+ recogida:["Tres paquetes","Recogida múltiple","La lista de {c}","Puntos sueltos","Cosecha urbana"]
+};
+function mulberry(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function buildGeneratedMissions(){
+  const out=[];
+  const typesByChapter=[
+    ["entrega","recogida","negociacion","robo","reconocimiento","entrega","huida","infiltracion","carrera","defensa","escolta","golpe"],
+    ["persecucion","entrega","infiltracion","negociacion","carrera","robo","defensa","recogida","escolta","huida","reconocimiento","golpe","entrega","persecucion","negociacion","infiltracion","carrera","defensa"],
+    ["negociacion","carrera","golpe","entrega","defensa","persecucion","infiltracion","robo","escolta","recogida","huida","reconocimiento","entrega","golpe","carrera","negociacion","defensa","persecucion"],
+    ["carrera","golpe","defensa","robo","entrega","persecucion","negociacion","infiltracion","huida","escolta","recogida","reconocimiento","golpe","carrera","defensa","entrega","persecucion","negociacion"],
+    ["golpe","persecucion","defensa","entrega","infiltracion","carrera","negociacion","robo","huida","escolta","recogida","reconocimiento","golpe","defensa","persecucion","entrega","carrera","negociacion"]
+  ];
+  const chapterLocs=[[0,2,20,21,22,13,23,9],[5,18,6,17,12,16,0,9],[0,1,9,2,22,20,13,10],[3,11,4,14,15,10,2,0],[0,1,2,3,4,5,6,7,8,19,24]];
+  for(let ch=0;ch<5;ch++){
+    const types=typesByChapter[ch];
+    for(let i=0;i<types.length;i++){
+      const idx=CHAPTERS[ch].from+(ch===0?6:0)+i;
+      if(idx>=90)continue; // la 91 es autoral
+      const rnd=mulberry(1234+idx*777);
+      const pickR=a=>a[Math.floor(rnd()*a.length)];
+      const type=types[i];
+      const locs=chapterLocs[ch];
+      const A=MISSION_LOCS[pickR(locs)];
+      let B=MISSION_LOCS[pickR(locs)]; if(B===A)B=MISSION_LOCS[(MISSION_LOCS.indexOf(A)+3)%MISSION_LOCS.length];
+      let C=MISSION_LOCS[pickR(locs)]; if(C===A||C===B)C=MISSION_LOCS[(MISSION_LOCS.indexOf(B)+5)%MISSION_LOCS.length];
+      const contact=pickR(CONTACTS),cargo=pickR(CARGOS);
+      const hero=idx%2===0?"marco":"lola";
+      const other=hero==="marco"?"Lola Ferrer":"Marco Vidal";
+      const heroName=hero==="marco"?"Marco":"Lola";
+      const complication=pickR(["ninguna","timer","ambush","stars","timer","ambush"]);
+      const reward=Math.round((400+idx*16+rnd()*300)/50)*50;
+      const titleTpl=pickR(MISSION_TITLES[type]);
+      const title=titleTpl.replace("{c}",contact).replace("{l}",B.name);
+      const jx=()=>Math.round((rnd()-0.5)*36),jz=()=>Math.round((rnd()-0.5)*36);
+      const sayStart=[other,{
+        entrega:`${heroName}, ${contact} espera ${cargo} en ${B.name}. Recógelo en ${A.name} y ni una parada de más.`,
+        persecucion:`Un coche de la banda sale de ${A.name} con ${cargo}. Alcánzalo antes de que llegue a ${B.name}.`,
+        robo:`Hay un coche caliente aparcado en ${A.name}. Róbaselo a quien sea y llévalo a ${B.name}.`,
+        escolta:`${contact} tiene que llegar de ${A.name} a ${B.name} entero. Quédate cerca de su coche.`,
+        carrera:`Carrera de ${A.name} a ${B.name}. Pasa todos los controles y cobra las apuestas.`,
+        infiltracion:`Entra en el edificio señalado de ${A.name} sin montar follón y sal con ${cargo}.`,
+        defensa:`La banda viene a por el punto de ${A.name}. Aguanta ahí hasta que se cansen.`,
+        negociacion:`${contact} quiere hablar en ${A.name}. Negocia bien: palabras primero, puños si hace falta.`,
+        huida:`La policía te va a caer encima en ${A.name}. Despístala y llega limpio a ${B.name}.`,
+        golpe:`Golpe en ${A.name}: prepara, entra, sal con ${cargo} y entrégalo en ${B.name}.`,
+        reconocimiento:`Vigila el punto de ${A.name} unos segundos sin que te vean. Necesito ojos, no ruido.`,
+        recogida:`${contact} ha dejado tres paquetes entre ${A.name}, ${B.name} y ${C.name}. Recógelos todos.`
+      }[type]];
+      const sayEnd=[other,pickR([
+        `Hecho, ${heroName}. ${reward} a la bolsa común. Rocco cada vez nos debe más.`,
+        `Perfecto. ${contact} paga ${reward} y ni pregunta cómo.`,
+        `Eso es. España se nos queda pequeña, ${heroName}. +${reward}.`,
+        `Limpio. Te ingreso ${reward}; la próxima ruta ya está en marcha.`
+      ])];
+      const goto=(loc,text,opts)=>Object.assign({kind:"goto",text,x:loc.x+jx(),z:loc.z+jz(),r:9},opts||{});
+      let steps=[];
+      if(type==="entrega")steps=[goto(A,`Recoge ${cargo} en ${A.name}`,{say:sayStart}),
+        goto(B,`Entrega ${cargo} a ${contact} en ${B.name}`,{needCar:true,timer:complication==="timer"?330:0,ambush:complication==="ambush",say:sayEnd})];
+      else if(type==="persecucion")steps=[goto(A,`Ve a ${A.name} y prepárate para la persecución`,{needCar:true,say:sayStart}),
+        {kind:"chase",text:`Alcanza el coche fugitivo camino de ${B.name}`,x:A.x,z:A.z,tx:B.x,tz:B.z,needCar:true,say:sayEnd}];
+      else if(type==="robo")steps=[{kind:"steal",text:`Roba el coche señalado en ${A.name}`,x:A.x+jx(),z:A.z+jz(),say:sayStart},
+        {kind:"escape",text:"Despista a la policía (pierde todas las estrellas)"},
+        goto(B,`Lleva el coche robado a ${B.name}`,{needCar:true,say:sayEnd})];
+      else if(type==="escolta")steps=[goto(A,`Reúnete con ${contact} en ${A.name}`,{say:sayStart}),
+        {kind:"escort",text:`Escolta a ${contact} hasta ${B.name} sin alejarte`,x:A.x,z:A.z,tx:B.x,tz:B.z,say:sayEnd}];
+      else if(type==="carrera"){
+        const pts=[];for(let k=1;k<=4;k++)pts.push([A.x+(B.x-A.x)*k/4,A.z+(B.z-A.z)*k/4]);
+        steps=[goto(A,`Ve a la salida en ${A.name}`,{needCar:true,say:sayStart}),
+          {kind:"race",text:`Pasa por todos los puntos de control hasta ${B.name}`,points:pts,timer:360,say:sayEnd}];
+      }
+      else if(type==="infiltracion")steps=[{kind:"interior",text:`Entra caminando en el edificio señalado de ${A.name}`,x:A.x,z:A.z,say:sayStart},
+        goto(B,`Sal y lleva ${cargo} a ${contact} en ${B.name}`,{say:sayEnd})];
+      else if(type==="defensa")steps=[goto(A,`Ve al punto de ${A.name}`,{say:sayStart}),
+        {kind:"defend",text:`Defiende el punto de ${A.name}: aguanta 25 segundos`,x:A.x,z:A.z,r:42,secs:25,say:sayEnd}];
+      else if(type==="negociacion")steps=[goto(A,`Ve a hablar con ${contact} en ${A.name}`,{say:sayStart}),
+        {kind:"negotiate",text:`Negocia con ${contact} (acércate y elige respuesta)`,x:A.x,z:A.z,contact,say:sayEnd}];
+      else if(type==="huida")steps=[goto(A,`Ve a ${A.name}: la policía está al caer`,{say:sayStart}),
+        {kind:"escape",text:"Despista a la policía (pierde todas las estrellas)",stars:2},
+        goto(B,`Llega limpio a ${B.name}`,{say:sayEnd})];
+      else if(type==="golpe")steps=[goto(A,`Preparación: recoge el equipo en ${A.name}`,{say:sayStart}),
+        {kind:"steal",text:`Roba el coche de huida en ${A.name}`,x:A.x+18,z:A.z+10},
+        {kind:"defend",text:"Aguanta la salida 18 segundos mientras cargan",x:A.x,z:A.z,r:46,secs:18},
+        goto(B,`Entrega ${cargo} en ${B.name}`,{needCar:true,ambush:complication==="ambush",say:sayEnd})];
+      else if(type==="reconocimiento")steps=[goto(A,`Acércate al punto de vigilancia en ${A.name}`,{say:sayStart}),
+        {kind:"stay",text:`Vigila el punto de ${A.name} durante 5 segundos`,x:A.x,z:A.z,r:16,secs:5,say:sayEnd}];
+      else if(type==="recogida")steps=[goto(A,`Recoge el primer paquete en ${A.name}`,{say:sayStart}),
+        goto(B,`Recoge el segundo paquete en ${B.name}`,{}),
+        goto(C,`Recoge el tercer paquete en ${C.name}`,{say:sayEnd})];
+      if(complication==="stars"&&type!=="huida")
+        steps.splice(1,0,{kind:"escape",text:"La policía os ha visto: despístala",stars:2});
+      out.push({title:`${idx+1}/91 · ${heroName}: ${title}`,hero,reward,chapter:ch,type,generated:true,steps});
+    }
+  }
+  return out;
+}
+MISSIONS.push(...buildGeneratedMissions());
+MISSIONS.push({title:"91/91 · Lola: la última ruta",hero:"lola",reward:0,chapter:4,type:"golpe",authored:true,steps:[
+  {kind:"goto",text:"Lola: recoge la caja de cuentas de Rocco en el aeródromo de Bilbao",x:PLACES.aeropuerto.x+10,z:PLACES.aeropuerto.z+18,r:8,
+   say:["Marco Vidal","Esta es la última, Lola. Con esa caja, Rocco pierde España entera… o nos pierde a nosotros."]},
+  {kind:"defend",text:"Aguanta en el aeródromo 25 segundos: las bandas vienen a por la caja",x:PLACES.aeropuerto.x,z:PLACES.aeropuerto.z,r:50,secs:25},
+  {text:"Decide el destino de la caja de Rocco",choice:true,
+   say:["Lola Ferrer","Marco quiere quemarla en La Brasa y ser libres. Rocco paga una fortuna en el puerto… con la policía detrás."]},
+  {text:"Entrega la caja y cierra la historia",deliver:true,
+   say:["Marco Vidal","Fin, Lola. España entera es nuestra: 91 misiones y seguimos de pie."]}]});
+MISSIONS.forEach((m,i)=>{m.index=i;if(m.chapter===undefined)m.chapter=CHAPTERS.findIndex(c=>i>=c.from&&i<=c.to);if(!m.type)m.type="entrega";});
+
 let deliverTarget=null,deliverReward=0,deliverStars=0;
+function activeMissionIdx(){return S.replay!==null&&S.replay!==undefined?S.replay:S.mission;}
+function activeStepIdx(){return S.replay!==null&&S.replay!==undefined?S.replayStep:S.step;}
+function activeMission(){return MISSIONS[activeMissionIdx()]||null;}
 function currentStep(){
-  if(S.storyDone||S.mission>=MISSIONS.length)return null;
-  return MISSIONS[S.mission].steps[S.step]||null;
+  if(S.replay===null||S.replay===undefined){
+    if(S.storyDone||S.mission>=MISSIONS.length)return null;
+  }
+  const m=activeMission(); if(!m)return null;
+  return m.steps[activeStepIdx()]||null;
+}
+let missionTargetCar=null,escortCar=null,missionStayT=0,missionAmbushDone=false,negotiatePed=null,raceTotal=0;
+function placeMissionNPC(x,z,archetype,armed,hostile){
+  let ped=peds[0],bd=-1;
+  for(const pd of peds){const d=dist2d(pd.pos.x,pd.pos.z,player.pos.x,player.pos.z);
+    if(d>bd){bd=d;ped=pd;}}
+  ped.keepArchetype=true;ped.down=0;ped.hostileT=0;ped.fearT=0;ped.callT=0;
+  ped.pos.set(x,0,z);ped.heading=Math.atan2(player.pos.x-x,player.pos.z-z);
+  assignNPC(ped,archetype);
+  if(armed!==undefined){ped.armed=!!armed;refreshNPCVisual(ped);}
+  ped.state="idle";ped.mesh.animState="idle";ped.timer=40;
+  ped.mesh.group.position.copy(ped.pos);ped.mesh.group.rotation.y=ped.heading;
+  if(hostile)makeHostile(ped,30);
+  return ped;
 }
 let _suppressHeroForce=false;
 function startMissionStep(){
   const step=currentStep();
   const suppressForce=_suppressHeroForce;_suppressHeroForce=false;
-  const missionHero=!S.storyDone&&MISSIONS[S.mission]?MISSIONS[S.mission].hero:null;
-  if(step&&S.step===0&&!suppressForce&&missionHero&&missionHero!==S.hero&&S.mode!=="menu"){ // solo al empezar la misión: luego puedes cambiar libre con Tab
+  const missionHero=activeMission()?activeMission().hero:null;
+  if(step&&activeStepIdx()===0&&!suppressForce&&missionHero&&missionHero!==S.hero&&S.mode!=="menu"){ // solo al empezar la misión: luego puedes cambiar libre con Tab
     const to=HEROES[missionHero],from=activeHero();
     switchHero(missionHero,{say:[from.name,
       missionHero==="lola"
@@ -5085,15 +5339,43 @@ function startMissionStep(){
     $("btnChoiceLola").textContent="Entregar a Marco · $2.000";
   }
   missionTimer=step&&step.timer?step.timer:0;
-  raceCheckpoints=null;
+  raceCheckpoints=null;missionStayT=0;missionAmbushDone=false;negotiatePed=null;
+  if(missionTargetCar&&missionTargetCar!==player.car){removeCar(missionTargetCar);}
+  missionTargetCar=null;
+  if(escortCar&&escortCar!==player.car){removeCar(escortCar);}
+  escortCar=null;
   if(!step){beacon.visible=false;updateMissionBox();return;}
   if(step.spawnTagged&&!cars.some(c=>c.missionTag==="robar")){
     spawnCar("deportivo",PLACES.discoteca.x-18,PLACES.discoteca.z,Math.PI/2,0xe23b3b,
       {role:"parked",missionTag:"robar"});
   }
+  if(step.kind==="steal"&&!cars.some(c=>c.missionTag==="robar")){
+    spawnCar(pick(["deportivo","suv","berlina","pickup"]),step.x,step.z,Math.PI/2,
+      pick(CAR_COLORS),{role:"parked",missionTag:"robar"});
+  }
+  if(step.kind==="chase"){
+    missionTargetCar=spawnCar("deportivo",step.x+26,step.z,Math.atan2(step.tx-step.x,step.tz-step.z),
+      0xff409f,{role:"mission",missionTag:"fugitivo"});
+    missionTargetCar.speed=13;
+  }
+  if(step.kind==="escort"){
+    escortCar=spawnCar("berlina",step.x+6,step.z,Math.atan2(step.tx-step.x,step.tz-step.z),
+      0xf2f2f2,{role:"mission",missionTag:"escolta"});
+    escortCar.speed=0;
+  }
+  if(step.kind==="defend"){
+    placeMissionNPC(step.x+14,step.z+6,"banda",true,true);
+    placeMissionNPC(step.x-13,step.z-8,"banda",false,true);
+  }
+  if(step.kind==="negotiate"){
+    negotiatePed=placeMissionNPC(step.x+2,step.z,"banda",false,false);
+  }
+  if(step.stars)addStars(step.stars,"¡La policía os ha localizado!");
   if(step.paint&&S.money<180){S.money+=180;toast("Lola te adelanta $180 para la pintura");}
-  if(step.race){
-    raceCheckpoints=[[300,31],[470,48],[620,65],[740,78],[PLACES.puerto.x-40,PLACES.puerto.z]];
+  if(step.race||step.kind==="race"){
+    raceCheckpoints=step.points?step.points.map(p=>[p[0],p[1]])
+      :[[300,31],[470,48],[620,65],[740,78],[PLACES.puerto.x-40,PLACES.puerto.z]];
+    raceTotal=raceCheckpoints.length;
   }
   if(step.choice){
     choicePending=true;
@@ -5106,7 +5388,9 @@ function updateBeacon(){
   const step=currentStep();
   let tx=null,tz=null;
   if(step){
-    if(step.race&&raceCheckpoints&&raceCheckpoints.length){[tx,tz]=raceCheckpoints[0];}
+    if((step.race||step.kind==="race")&&raceCheckpoints&&raceCheckpoints.length){[tx,tz]=raceCheckpoints[0];}
+    else if(step.kind==="chase"&&missionTargetCar){tx=missionTargetCar.pos.x;tz=missionTargetCar.pos.z;}
+    else if(step.kind==="escort"&&escortCar){tx=escortCar.pos.x;tz=escortCar.pos.z;}
     else if(step.deliver&&deliverTarget){tx=deliverTarget.x;tz=deliverTarget.z;}
     else if(step.x!==undefined){tx=step.x;tz=step.z;}
   }
@@ -5121,19 +5405,29 @@ function missionEvent(kind){
 function completeStep(){
   const step=currentStep(); if(!step)return;
   if(step.say)subtitle(step.say[0],step.say[1],4.6);
-  S.step++;
-  const mission=MISSIONS[S.mission];
-  if(S.step>=mission.steps.length){
+  const mission=activeMission();
+  const isReplay=S.replay!==null&&S.replay!==undefined;
+  if(isReplay)S.replayStep++; else S.step++;
+  if(activeStepIdx()>=mission.steps.length){
     let reward=mission.reward;
-    if(S.mission===5)reward=deliverReward;
-    if(reward>0){S.money+=reward;toast("Misión completada · +$"+reward);}
-    else toast("Misión completada");
-    jingle(true);
-    S.mission++;S.step=0;
-    if(S.mission>=MISSIONS.length){
-      S.storyDone=true;
-      setTimeout(()=>subtitle("VICE STATE","Historia completada. España entera es vuestra, Marco y Lola: conducid, explorad y haced fortuna.",6),2500);
+    if(mission.steps.some(s=>s.choice))reward=deliverReward;
+    if(isReplay){
+      toast("Misión repetida completada");
+      S.replay=null;S.replayStep=0;
+    }else{
+      if(reward>0){S.money+=reward;toast("Misión completada · +$"+reward);}
+      else toast("Misión completada");
+      S.mission++;S.step=0;
+      if(S.mission>=MISSIONS.length){
+        S.storyDone=true;
+        setTimeout(()=>subtitle("VICE STATE","Historia completada: 91 misiones. España entera es vuestra, Marco y Lola.",6),2500);
+      }else{
+        const next=MISSIONS[S.mission];
+        if(next&&next.chapter!==mission.chapter)
+          setTimeout(()=>subtitle(CHAPTERS[next.chapter].name,CHAPTERS[next.chapter].theme,6),2200);
+      }
     }
+    jingle(true);
   }else jingle(true);
   updateHUD(); saveGame(true);
   startMissionStep();
@@ -5150,13 +5444,85 @@ function updateMission(dt){
     missionTimer-=dt;
     if(missionTimer<=0){failStep("Se acabó el tiempo.");return;}
   }
-  if(step.escape){
+  if(step.escape||step.kind==="escape"){
     if(S.stars===0&&S.playTime>4)completeStep();
+    else updateMissionBox(player.pos.x,player.pos.z);
     return;
   }
   if(step.paint||step.choice)return;
+  if(step.ambush&&!missionAmbushDone&&step.x!==undefined&&
+     dist2d(player.pos.x,player.pos.z,step.x,step.z)<34){
+    missionAmbushDone=true;
+    placeMissionNPC(step.x+12,step.z+5,"banda",true,true);
+    placeMissionNPC(step.x-11,step.z-7,"banda",false,true);
+    subtitle("Banda","¡Es una emboscada! ¡A por la carga!",3.4);
+  }
+  if(step.kind==="chase"){
+    if(!missionTargetCar){completeStep();return;}
+    const c=missionTargetCar;
+    const desired=Math.atan2(step.tx-c.pos.x,step.tz-c.pos.z);
+    c.heading=angleLerp(c.heading,desired,clamp(dt*1.4,0,1));
+    const dPlayer=dist2d(player.pos.x,player.pos.z,c.pos.x,c.pos.z);
+    c.speed=clamp(c.speed+(dPlayer<26?16:12.5-c.speed)*dt*0.7,0,19);
+    const f=carForward(c);
+    c.pos.x+=f.x*c.speed*dt;c.pos.z+=f.z*c.speed*dt;
+    collideCircle(c.pos,1.5,0);syncCarMesh(c,dt);
+    if(player.car&&dPlayer<9){subtitle("Marco Vidal","¡Te tengo! Baja del coche.",3);completeStep();return;}
+    if(dist2d(c.pos.x,c.pos.z,step.tx,step.tz)<16){failStep("El fugitivo se ha escapado.");return;}
+    updateBeacon();updateMissionBox(c.pos.x,c.pos.z);return;
+  }
+  if(step.kind==="escort"){
+    if(!escortCar){completeStep();return;}
+    const c=escortCar;
+    const dPlayer=dist2d(player.pos.x,player.pos.z,c.pos.x,c.pos.z);
+    const desired=Math.atan2(step.tx-c.pos.x,step.tz-c.pos.z);
+    c.heading=angleLerp(c.heading,desired,clamp(dt*1.2,0,1));
+    c.speed=clamp(c.speed+((dPlayer<42?10.5:0)-c.speed)*dt*0.8,0,13);
+    const f=carForward(c);
+    c.pos.x+=f.x*c.speed*dt;c.pos.z+=f.z*c.speed*dt;
+    collideCircle(c.pos,1.5,0);syncCarMesh(c,dt);
+    if(dist2d(c.pos.x,c.pos.z,step.tx,step.tz)<15&&dPlayer<48){completeStep();return;}
+    updateBeacon();updateMissionBox(c.pos.x,c.pos.z);return;
+  }
+  if(step.kind==="defend"||step.kind==="stay"){
+    const d=dist2d(player.pos.x,player.pos.z,step.x,step.z);
+    if(d<(step.r||30)){
+      missionStayT+=dt;
+      if(missionStayT>=(step.secs||20)){completeStep();return;}
+    }else if(step.kind==="defend")missionStayT=Math.max(0,missionStayT-dt*0.5);
+    updateMissionBox(step.x,step.z);return;
+  }
+  if(step.kind==="interior"){
+    let best=null,bd=1e9;
+    for(const b of enterableBuildings){
+      const d=dist2d(b.doorX,b.doorZ,step.x,step.z);
+      if(d<bd){bd=d;best=b;}
+    }
+    if(activeInterior&&activeInterior.inside&&best&&activeInterior.building===best){
+      completeStep();return;
+    }
+    if(best){beacon.visible=true;beacon.position.set(best.doorX,0,best.doorZ);
+      updateMissionBox(best.doorX,best.doorZ);}
+    return;
+  }
+  if(step.kind==="negotiate"){
+    if(negotiatePed&&!S.dialogueOpen&&
+       dist2d(player.pos.x,player.pos.z,negotiatePed.pos.x,negotiatePed.pos.z)<3.6){
+      openDialogue({kind:"ped",ped:negotiatePed,name:step.contact||negotiatePed.name,archetype:"banda"});
+      renderDialogue("Vale, hablemos. La ruta pasa por mi zona y eso se paga… o se pelea.",[
+        {label:"Pagar $80 y cerrar el trato",fn:()=>{S.money=Math.max(0,S.money-80);closeDialogue();completeStep();}},
+        {label:"Ofrecer una ruta compartida",fn:()=>{closeDialogue();subtitle(step.contact||"Contacto","Trato hecho. Nadie dispara hoy.",3.4);completeStep();}},
+        {label:"Amenazar y marcharte",fn:()=>{closeDialogue();if(negotiatePed)makeHostile(negotiatePed,14);addStars(1,"¡Disturbio en la negociación!");completeStep();}}
+      ]);
+    }
+    updateMissionBox(step.x,step.z);return;
+  }
+  if(step.kind==="steal"){
+    if(player.car&&player.car.missionTag==="robar"){completeStep();return;}
+    updateMissionBox(step.x,step.z);return;
+  }
   let tx=step.x,tz=step.z,r=step.r||6;
-  if(step.race){
+  if(step.race||step.kind==="race"){
     if(!raceCheckpoints||!raceCheckpoints.length){completeStep();return;}
     [tx,tz]=raceCheckpoints[0]; r=10;
     if(player.car&&dist2d(player.pos.x,player.pos.z,tx,tz)<r){
@@ -5181,9 +5547,10 @@ function updateMissionBox(tx,tz){
   const box=$("missionBox"),step=currentStep();
   if(!step){box.classList.add("hidden");return;}
   box.classList.remove("hidden");
-  $("missionTitle").textContent=MISSIONS[S.mission].title;
+  $("missionTitle").textContent=activeMission().title+(S.replay!==null&&S.replay!==undefined?" · repetición":"");
   let text=step.text;
-  if(step.race&&raceCheckpoints)text+=" ("+(5-raceCheckpoints.length)+"/5)";
+  if((step.race||step.kind==="race")&&raceCheckpoints)text+=" ("+(raceTotal-raceCheckpoints.length)+"/"+raceTotal+")";
+  if(step.kind==="defend"||step.kind==="stay")text+=" ("+Math.floor(missionStayT)+"/"+(step.secs||20)+" s)";
   if(step.deliver&&deliverStars>0&&S.stars>0)text="Despista a la policía y luego entrega el maletín a Rocco en el puerto";
   $("missionText").textContent=text;
   let info="";
@@ -5645,7 +6012,7 @@ addEventListener("resize",()=>applyQuality());
    ============================================================ */
 let settingsReturn="main";
 function showMenu(id){
-  ["mainMenu","pauseMenu","settingsMenu","controlsMenu"].forEach(m=>
+  ["mainMenu","pauseMenu","settingsMenu","controlsMenu","missionsMenu"].forEach(m=>
     $(m).classList.toggle("hidden",m!==id));
 }
 function togglePause(force){
@@ -5697,11 +6064,38 @@ $("btnToMenu").addEventListener("click",()=>{
   $("hud").classList.add("hidden");showMenu("mainMenu");refreshContinue();
 });
 $("btnRestartStory").addEventListener("click",()=>{
-  S.mission=0;S.step=0;S.storyDone=false;deliverTarget=null;deliverReward=0;deliverStars=0;
+  S.mission=0;S.step=0;S.storyDone=false;S.replay=null;S.replayStep=0;deliverTarget=null;deliverReward=0;deliverStars=0;
   togglePause(false);startMissionStep();
   subtitle("Lola Ferrer","¿Otra vez desde el principio? Me gusta. Empiezas tú, Marco.",3.6);
   saveGame(true);
 });
+function renderMissionsMenu(){
+  const list=$("missionsList");list.innerHTML="";
+  $("missionsSummary").textContent="Historia: "+Math.min(S.mission,MISSIONS.length)+"/"+MISSIONS.length+
+    " misiones · "+(S.storyDone?"completada":CHAPTERS[MISSIONS[Math.min(S.mission,90)].chapter].name)+
+    ". Toca una misión hecha o la actual para repetirla sin perder tu progreso.";
+  let lastChapter=-1;
+  MISSIONS.forEach((m,i)=>{
+    if(m.chapter!==lastChapter){lastChapter=m.chapter;
+      const h=document.createElement("h3");
+      h.textContent=CHAPTERS[m.chapter].name+" — "+CHAPTERS[m.chapter].theme;
+      list.appendChild(h);}
+    const b=document.createElement("button");
+    b.className="missionBtn"+(i===S.mission&&!S.storyDone?" current":"");
+    const done=S.storyDone||i<S.mission,current=i===S.mission&&!S.storyDone;
+    b.textContent=(done?"✓ ":current?"▶ ":"🔒 ")+m.title+" · "+m.type+" · $"+(m.reward||"decisión");
+    b.disabled=!done&&!current;
+    b.addEventListener("click",()=>{
+      if(current){showMenu(null);S.paused=false;return;}
+      S.replay=i;S.replayStep=0;S.paused=false;showMenu(null);
+      subtitle("Repetición",m.title+". Tu progreso de historia no cambia.",3.6);
+      startMissionStep();
+    });
+    list.appendChild(b);
+  });
+}
+$("btnMissions").addEventListener("click",()=>{renderMissionsMenu();showMenu("missionsMenu");});
+$("btnMissionsBack").addEventListener("click",()=>showMenu("pauseMenu"));
 function refreshContinue(){
   $("btnContinue").disabled=!loadSave();
 }
@@ -5738,8 +6132,13 @@ function beginPlay(fromSave){
   const save=fromSave?loadSave():null;
   resetHeroes();
   if(save){
-    S.money=save.money;S.mission=save.mission;S.step=save.step;
-    S.storyDone=save.storyDone;S.timeH=save.timeH;S.playTime=save.playTime||0;
+    S.money=save.money;
+    S.mission=clamp(save.mission,0,MISSIONS.length);
+    S.step=clamp(save.step,0,20);
+    S.storyDone=save.storyDone&&S.mission>=MISSIONS.length;
+    if(S.mission<MISSIONS.length)S.step=Math.min(S.step,MISSIONS[S.mission].steps.length-1);
+    S.replay=null;S.replayStep=0;
+    S.timeH=save.timeH;S.playTime=save.playTime||0;
     if(save.settings)Object.assign(S.settings,save.settings);
     if(save.heroes){ // guardado v0.3: ambos protagonistas
       applyHeroSave("marco",save.heroes.marco);
@@ -5751,7 +6150,7 @@ function beginPlay(fromSave){
       S.hero="marco";
     }
   }else{
-    S.money=250;S.mission=0;S.step=0;S.storyDone=false;
+    S.money=250;S.mission=0;S.step=0;S.storyDone=false;S.replay=null;S.replayStep=0;
     S.timeH=18.65;S.playTime=0;S.stars=0;S.hero="marco";
     subtitle("Marco Vidal","Madrid, atardecer. Lola me espera junto a La Brasa… Tab para cambiar entre nosotros.",5);
   }
@@ -5891,19 +6290,28 @@ function frame(){
 }
 
 /* ---------- Arranque ---------- */
+await bootPhase(92,"Abriendo el menú");
 (function init(){
-  const save=loadSave();
-  if(save&&save.settings)Object.assign(S.settings,save.settings);
-  if(window.__softwareGPU){S.settings.quality="baja";S.settings.patata=false;S.settings.fsr="rendimiento";}
-  loadCharacters();
-  loadCarModels();
-  syncSettingsUI();
-  applyQuality();
-  refreshContinue();
-  $("loading").classList.add("hidden");
-  showMenu("mainMenu");
-  updateHUD();
-  frame();
+  try{
+    const save=loadSave();
+    if(save&&save.settings)Object.assign(S.settings,save.settings);
+    if(window.__viceSafe){S.settings.quality="baja";S.settings.patata=true;S.settings.fsr="rendimiento";S.settings.res=0.6;}
+    else if(window.__softwareGPU){S.settings.quality="baja";S.settings.patata=false;S.settings.fsr="rendimiento";}
+    syncSettingsUI();
+    applyQuality();
+    refreshContinue();
+    showMenu("mainMenu");
+    updateHUD();
+    frame();
+    if(window.__viceBoot)window.__viceBoot.finish();
+    // Modelos realistas DESPUÉS del menú, troceados: si tardan o
+    // fallan, se juega con los procedurales y el loading ya no está.
+    setTimeout(()=>{try{loadCharacters();}catch(e){console.warn(e);}},60);
+    setTimeout(()=>{try{loadCarModels();}catch(e){console.warn(e);}},120);
+    if(window.__viceSafe)toast("Modo seguro: PC PATATA, sin modelos realistas ni guardado");
+  }catch(e){
+    if(window.__viceBoot)window.__viceBoot.fail(e); else throw e;
+  }
 })();
 
 /* ============================================================
@@ -5948,7 +6356,13 @@ window.__VICE__={
       x:activeInterior.building.x,z:activeInterior.building.z,
       doorX:activeInterior.building.doorX,doorZ:activeInterior.building.doorZ}:null,
     officerActive:officerState.active,
-    missionHero:MISSIONS[S.mission]?MISSIONS[S.mission].hero:null,
+    missionHero:activeMission()?activeMission().hero:null,
+    totalMissions:MISSIONS.length,chapter:activeMission()?activeMission().chapter:null,
+    missionTitle:activeMission()?activeMission().title:null,
+    missionType:activeMission()?activeMission().type:null,
+    stepKind:currentStep()?(currentStep().kind||"goto"):null,
+    replay:S.replay,bootDone:!!(window.__viceBoot&&window.__viceBoot.done),
+    safeMode:!!window.__viceSafe,
     drawCalls:perfStats.drawCalls,triangles:perfStats.triangles,
     frameMs:Math.round(perfStats.frameMs),updateMs:Math.round(perfStats.updateMs*10)/10,
     renderMs:Math.round(perfStats.renderMs),frames:perfStats.frames,charsReady:!!window.__charsReady,carsReady:!!window.__carsReady,gpu:window.__gpu||"",zone:currentZone,gpsPoints:currentGpsRoute().length,armor:Math.round(S.armor)}),
@@ -5965,7 +6379,18 @@ window.__VICE__={
   setStars:(n)=>{S.stars=clamp(n,0,5);S.lastCrime=S.playTime;updateHUD();},
   setTime:(h)=>{S.timeH=h;},
   setWeather:(w)=>{S.settings.weather=w;},
-  gotoObjective:function(){if(beacon.visible){
+  gotoObjective:function(){
+    const stp=currentStep();
+    if(stp&&stp.kind==="negotiate"&&negotiatePed){
+      player.pos.set(negotiatePed.pos.x+1.6,0,negotiatePed.pos.z);return true;}
+    if(stp&&stp.kind==="chase"&&missionTargetCar){
+      if(!player.car)window.__VICE__.enterNearestCar();
+      player.pos.set(missionTargetCar.pos.x+4,0,missionTargetCar.pos.z);
+      if(player.car){player.car.pos.set(missionTargetCar.pos.x+4,0,missionTargetCar.pos.z);player.car.speed=0;}
+      return true;}
+    if(stp&&stp.kind==="escort"&&escortCar){
+      escortCar.pos.set(stp.tx,0,stp.tz);player.pos.set(stp.tx+4,0,stp.tz);return true;}
+    if(beacon.visible){
     const step=currentStep();
     if(step&&step.spawnTagged&&!(player.car&&player.car.missionTag==="robar")){
       if(player.car)exitCar(false);
@@ -6029,6 +6454,23 @@ window.__VICE__={
     startCarjack(car,archetype||"ciudadano");
     return {type:car.type,arch:carjack?carjack.arch:null,resist:carjack?carjack.resist:null};
   },
+  missionList:()=>MISSIONS.map(m=>({index:m.index,title:m.title,chapter:m.chapter,
+    type:m.type,hero:m.hero,reward:m.reward,generated:!!m.generated,steps:m.steps.length})),
+  gotoMission:(i)=>{i=clamp(Math.floor(i)||0,0,MISSIONS.length-1);
+    S.mission=i;S.step=0;S.storyDone=false;S.replay=null;S.replayStep=0;S.stars=0;
+    deliverTarget=null;startMissionStep();return MISSIONS[i].title;},
+  completeCurrentMission:()=>{const m=activeMission();if(!m)return false;
+    let guard=0;
+    while(activeMission()===m&&guard++<12){
+      const stp=currentStep();if(!stp)break;
+      if(stp.choice){chooseEnding(false);continue;}
+      if(stp.deliver&&!deliverTarget){deliverTarget={x:player.pos.x,z:player.pos.z};deliverReward=2000;deliverStars=0;}
+      completeStep();
+    }
+    return true;},
+  completeStory:()=>{let guard=0;
+    while(!S.storyDone&&guard++<200)window.__VICE__.completeCurrentMission();
+    return {mission:S.mission,storyDone:S.storyDone,money:S.money};},
   buildingDoor:(type)=>{
     let best=null,bd=1e9;
     for(const b of enterableBuildings){
@@ -6050,3 +6492,4 @@ window.__VICE__={
     return info;
   }
 };
+})().catch(e=>{if(window.__viceBoot)window.__viceBoot.fail(e);console.error(e);});

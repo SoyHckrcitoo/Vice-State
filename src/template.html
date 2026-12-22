@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VICE STATE v0.5 — Marco y Lola</title>
+<title>VICE STATE v0.6 — Marco y Lola</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{width:100%;height:100%;overflow:hidden;background:#160b24;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#fff}
@@ -92,6 +92,18 @@
   #loading{position:fixed;inset:0;z-index:40;background:#160b24;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
   #loading .t{font-size:44px;font-weight:900;letter-spacing:5px;text-shadow:0 0 22px rgba(255,64,160,.8)}
   #loading .s{color:#ffd9ec;font-weight:600}
+  #bootBarWrap{width:min(420px,84vw);height:14px;background:rgba(255,255,255,.14);border:1px solid rgba(255,158,203,.7);border-radius:999px;overflow:hidden}
+  #bootBar{height:100%;width:4%;background:#ff409f;transition:width .25s}
+  #bootPhase{color:#cdbfe8;font-size:14px;font-weight:600;text-align:center;max-width:88vw}
+  #bootError{max-width:min(620px,92vw);background:rgba(15,7,34,.96);border:2px solid #ff5d73;border-radius:16px;padding:20px 24px;text-align:center}
+  #bootError h2{color:#ffd9ec;margin-bottom:8px}
+  #bootErrorText{line-height:1.5;color:#f3e9ff;white-space:pre-wrap;word-break:break-word}
+  .missionList{text-align:left;max-height:58vh;overflow-y:auto;margin:10px 0}
+  .missionList h3{color:#ffd23f;margin:14px 0 6px;font-size:15px;letter-spacing:1.5px}
+  .missionBtn{display:block;width:100%;text-align:left;margin:4px 0;padding:8px 12px;border-radius:9px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;font-weight:700;cursor:pointer}
+  .missionBtn:hover:not(:disabled){background:#ff409f}
+  .missionBtn:disabled{opacity:.38;cursor:default}
+  .missionBtn.current{border-color:#ffd23f}
 </style>
 </head>
 <body>
@@ -143,7 +155,7 @@
     <button class="btn" id="btnNew">Nueva partida</button>
     <button class="btn" id="btnSettings">Configuración</button>
     <button class="btn" id="btnControls">Controles</button>
-    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.5 · NPCs vivos: habla, pelea y roba coches · Tab cambiar · E hablar · F coche · V puñetazo</div>
+    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.6 · 91 misiones en 5 capítulos · Tab cambiar · E hablar · F coche · V puñetazo</div>
   </div>
 </div>
 
@@ -152,10 +164,20 @@
     <h2>Pausa</h2>
     <button class="btn small" id="btnResume">Seguir jugando</button>
     <button class="btn small" id="btnSave">Guardar partida</button>
+    <button class="btn small" id="btnMissions">Misiones (91)</button>
     <button class="btn small" id="btnPauseSettings">Configuración</button>
     <button class="btn small" id="btnPauseControls">Controles</button>
     <button class="btn small" id="btnRestartStory">Reiniciar historia</button>
     <button class="btn small" id="btnToMenu">Menú principal</button>
+  </div>
+</div>
+
+<div id="missionsMenu" class="overlay hidden">
+  <div class="panel" style="width:min(680px,94vw)">
+    <h2>Misiones</h2>
+    <div id="missionsSummary" style="font-weight:700;color:#cdbfe8"></div>
+    <div id="missionsList" class="missionList"></div>
+    <button class="btn small" id="btnMissionsBack">Volver</button>
   </div>
 </div>
 
@@ -225,7 +247,71 @@
   <div id="mapLegend"><span class="lgObjetivo">★ Objetivo</span><span class="lgTaller">🔧 Taller</span><span class="lgGas">⛽ Gasolinera</span><span class="lgRest">🍽 Restaurante</span><span class="lgPol">● Policía</span><span class="lgRuta">— Ruta GPS</span></div>
 </div>
 
-<div id="loading"><div class="t">VICE STATE</div><div class="s">Cargando España…</div></div>
+<div id="loading"><div class="t">VICE STATE</div><div class="s">Cargando España…</div>
+  <div id="bootBarWrap"><div id="bootBar"></div></div>
+  <div id="bootPhase">Leyendo el juego (un solo archivo, puede tardar unos segundos)…</div>
+  <div id="bootError" class="hidden">
+    <h2>La carga se ha detenido</h2>
+    <p id="bootErrorText"></p>
+    <button class="btn small" id="btnBootRetry">Reintentar</button>
+    <button class="btn small" id="btnBootSafe">Modo seguro (Patata, sin modelos ni guardado)</button>
+    <button class="btn small" id="btnBootWipe">Borrar guardado y reintentar</button>
+  </div>
+</div>
+<script>
+"use strict";
+/* Red de seguridad de arranque v0.6: el loading nunca se queda
+   infinito sin explicación. Este script va ANTES del juego. */
+window.__viceSafe=false;
+try{
+  window.__viceSafe=/[?&]safe=1/.test(location.search)||localStorage.getItem("vice-state-safe-mode")==="1";
+  localStorage.removeItem("vice-state-safe-mode");
+}catch(e){}
+window.__viceBoot={done:false,phaseName:"Leyendo el juego",pct:4,lastChange:Date.now(),error:null,
+  setPhase:function(pct,text){
+    this.pct=pct;this.phaseName=text;this.lastChange=Date.now();
+    var bar=document.getElementById("bootBar"),ph=document.getElementById("bootPhase");
+    if(bar)bar.style.width=pct+"%";
+    if(ph)ph.textContent=text+" ("+pct+"%)";
+    return new Promise(function(r){requestAnimationFrame(function(){setTimeout(r,0);});});
+  },
+  fail:function(err){
+    if(this.done)return;
+    this.error=err;
+    var msg=(err&&err.message)?err.message:String(err||"Error desconocido");
+    var box=document.getElementById("bootError"),txt=document.getElementById("bootErrorText");
+    if(txt)txt.textContent="Fase: "+this.phaseName+"\nCausa: "+msg+
+      "\n\nPrueba el modo seguro: arranca en PC PATATA, sin cargar los modelos realistas y sin leer tu guardado (no lo borra).";
+    if(box)box.classList.remove("hidden");
+    var ph=document.getElementById("bootPhase");
+    if(ph)ph.textContent="Carga detenida en: "+this.phaseName;
+  },
+  finish:function(){
+    this.done=true;
+    var l=document.getElementById("loading");
+    if(l)l.classList.add("hidden");
+  }};
+window.addEventListener("error",function(e){
+  if(!window.__viceBoot.done&&e.message)window.__viceBoot.fail(new Error(e.message));
+});
+window.addEventListener("unhandledrejection",function(e){
+  if(!window.__viceBoot.done)window.__viceBoot.fail(e.reason||new Error("Promesa rechazada al arrancar"));
+});
+setInterval(function(){
+  var b=window.__viceBoot;
+  if(!b.done&&!b.error&&Date.now()-b.lastChange>45000)
+    b.fail(new Error("Sin progreso durante 45 segundos. Tu PC puede estar tardando mucho o algo se ha quedado bloqueado."));
+},3000);
+document.getElementById("btnBootRetry").addEventListener("click",function(){location.reload();});
+document.getElementById("btnBootSafe").addEventListener("click",function(){
+  try{localStorage.setItem("vice-state-safe-mode","1");}catch(e){}
+  location.reload();
+});
+document.getElementById("btnBootWipe").addEventListener("click",function(){
+  try{localStorage.removeItem("vice-state-save-v1");}catch(e){}
+  location.reload();
+});
+</script>
 
 <script>
 "use strict";
