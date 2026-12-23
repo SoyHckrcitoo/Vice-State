@@ -2,7 +2,7 @@ name: Release y web VICE STATE
 on:
   push:
     paths:
-      - ".github/release-v0.9"
+      - ".github/release-v0.9.1"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 permissions:
@@ -26,7 +26,7 @@ jobs:
           node build.mjs
           New-Item -ItemType Directory -Force release-assets | Out-Null
           Copy-Item dist/VICE-STATE-JUGAR.html release-assets/
-          git archive --format=zip -o release-assets/VICE-STATE-fuente-v0.9.zip HEAD
+          git archive --format=zip -o release-assets/VICE-STATE-fuente-v0.9.1.zip HEAD
       - name: Construir exe portable
         shell: pwsh
         run: |
@@ -39,7 +39,7 @@ jobs:
           npm run build:win
           Pop-Location
           Copy-Item electron/dist/VICE-STATE.exe release-assets/
-      - name: Publicar release v0.8
+      - name: Publicar release v0.9.1
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,14 +47,14 @@ jobs:
           $assets = @(
             "release-assets/VICE-STATE.exe",
             "release-assets/VICE-STATE-JUGAR.html",
-            "release-assets/VICE-STATE-fuente-v0.9.zip"
+            "release-assets/VICE-STATE-fuente-v0.9.1.zip"
           )
-          gh release view v0.8 *> $null
+          gh release view v0.9.1 *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload v0.8 @assets --clobber
-            gh release edit v0.8 --title "VICE STATE v0.8 — playtest completo y pulido" --notes-file .github/release-notes-v0.8.md
+            gh release upload v0.9.1 @assets --clobber
+            gh release edit v0.9.1 --title "VICE STATE v0.9.1 — cooperativo online para 2 personas" --notes-file .github/release-notes-v0.9.1.md
           } else {
-            gh release create v0.8 @assets --title "VICE STATE v0.8 — playtest completo y pulido" --notes-file .github/release-notes-v0.8.md
+            gh release create v0.9.1 @assets --title "VICE STATE v0.9.1 — cooperativo online para 2 personas" --notes-file .github/release-notes-v0.9.1.md
           }
   # Web de descarga: se despliega docs/ a GitHub Pages
   # (https://soyhckrcitoo.github.io/Vice-State/). Requiere Pages habilitado
@@ -79,7 +79,7 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
   # Linux y Mac: se construyen tras crear la release y se suben a ella.
-  # Los binarios v0.8 ya compilados a mano se pueden subir directamente a la
+  # Los binarios v0.9.1 ya compilados a mano se pueden subir directamente a la
   # release; este job los regenera en CI si se dispara el workflow.
   release-linux-mac:
     needs: release
@@ -113,8 +113,8 @@ jobs:
           cd electron
           npm install --no-audit --no-fund
           npm run ${{ matrix.script }}
-      - name: Subir a la release v0.8
+      - name: Subir a la release v0.9.1
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload v0.8 ${{ matrix.assets }} --clobber
+        run: gh release upload v0.9.1 ${{ matrix.assets }} --clobber
