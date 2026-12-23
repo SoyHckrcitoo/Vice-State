@@ -15,6 +15,13 @@
 ;(async()=>{
 const bootPhase=(pct,text)=>window.__viceBoot?window.__viceBoot.setPhase(pct,text):Promise.resolve();
 await bootPhase(8,"Preparando España");
+/* Cooperativo: NET se declara ANTES de init()/frame() (v0.9.1: TDZ) */
+const NET={role:null,phase:"off",code:null,ws:null,pc:null,dc:null,
+  myHero:null,partnerHero:null,partnerPick:null,myPick:null,
+  connected:false,ping:null,lastPing:0,lastState:0,lastAuth:0,
+  partner:null,partnerPrev:null,partnerAt:0,remoteCar:null,
+  reconnectT:0,leaving:false,chatOpen:false,applyingAuth:false,
+  guestMoneySeen:null,started:false,storyMode:"continue",guestId:null};
 const $ = id => document.getElementById(id);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp = (a,b,t)=>a+(b-a)*t;
@@ -6884,12 +6891,6 @@ await bootPhase(92,"Abriendo el menú");
    Anfitrión autoritativo: misión/paso, dinero e inventario
    compartidos, estrellas, hora y clima. Salud de cada uno.
    ============================================================ */
-const NET={role:null,phase:"off",code:null,ws:null,pc:null,dc:null,
-  myHero:null,partnerHero:null,partnerPick:null,myPick:null,
-  connected:false,ping:null,lastPing:0,lastState:0,lastAuth:0,
-  partner:null,partnerPrev:null,partnerAt:0,remoteCar:null,
-  reconnectT:0,leaving:false,chatOpen:false,applyingAuth:false,
-  guestMoneySeen:null,started:false,storyMode:"continue",guestId:null};
 function netActive(){return NET.phase==="playing"||NET.phase==="lobby";}
 function netSend(obj){
   if(NET.dc&&NET.dc.readyState==="open"){
