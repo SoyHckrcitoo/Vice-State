@@ -1,4 +1,4 @@
-# VICE STATE v0.9 — cooperativo online para 2 personas
+# VICE STATE v0.9.1 — cooperativo online para 2 personas
 
 Mundo abierto original de **SoyHckrcitoo** con **doble protagonista**:
 **Marco Vidal** y **Lola Ferrer**, pareja criminal propia. Pulsa **N** (o los
