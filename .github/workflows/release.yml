@@ -2,7 +2,7 @@ name: Release y web VICE STATE
 on:
   push:
     paths:
-      - ".github/release-v0.8"
+      - ".github/release-v0.9"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 permissions:
@@ -26,7 +26,7 @@ jobs:
           node build.mjs
           New-Item -ItemType Directory -Force release-assets | Out-Null
           Copy-Item dist/VICE-STATE-JUGAR.html release-assets/
-          git archive --format=zip -o release-assets/VICE-STATE-fuente-v0.8.zip HEAD
+          git archive --format=zip -o release-assets/VICE-STATE-fuente-v0.9.zip HEAD
       - name: Construir exe portable
         shell: pwsh
         run: |
@@ -47,7 +47,7 @@ jobs:
           $assets = @(
             "release-assets/VICE-STATE.exe",
             "release-assets/VICE-STATE-JUGAR.html",
-            "release-assets/VICE-STATE-fuente-v0.8.zip"
+            "release-assets/VICE-STATE-fuente-v0.9.zip"
           )
           gh release view v0.8 *> $null
           if ($LASTEXITCODE -eq 0) {
