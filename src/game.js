@@ -3118,6 +3118,7 @@ function syncHeroFromPlayer(){
 let switchAnim=null; // {t,from:{x,z},to:{x,z},name}
 function switchHero(toId,opts){
   opts=opts||{};
+  if(NET.phase==="playing"&&!opts.coop){toast("👥 En cooperativo eres "+activeHero().name+": tu compañero es "+otherHero().name);return false;}
   if(S.mode==="menu"||!HEROES[toId]||toId===S.hero)return false;
   if(!opts.instant&&(S.dialogueOpen||S.invOpen||S.mapOpen||S.choiceOpen||carjack||player.carAnim))return false;
   syncHeroFromPlayer();
@@ -3155,6 +3156,7 @@ function switchHero(toId,opts){
   return true;
 }
 function updateInactiveHero(dt){
+  if(NET.phase==="playing")return; // el compañero lo mueve la red
   const h=otherHero();
   if(activeHero().label)activeHero().label.visible=false;
   if(h.label&&h.label.parent!==h.mesh.group)h.mesh.group.add(h.label);
@@ -4188,14 +4190,15 @@ function npcShoot(ped){
   if(ped.muzzle)ped.muzzle.material.opacity=0.95;
   shotSound();
   const sx=ped.pos.x+Math.sin(ped.heading)*0.55,sz=ped.pos.z+Math.cos(ped.heading)*0.55;
-  const d=dist2d(ped.pos.x,ped.pos.z,player.pos.x,player.pos.z);
-  const hitChance=clamp(0.72-d*0.016-(player.speed>5?0.18:0)-(player.crouch?0.16:0),0.14,0.72);
-  const los=hasLineOfSight(ped.pos.x,ped.pos.z,player.pos.x,player.pos.z);
-  const hit=los&&Math.random()<hitChance&&!player.car;
-  const tx=player.pos.x+rand(-0.7,0.7),tz=player.pos.z+rand(-0.7,0.7);
-  spawnTracer(sx,1.42,sz,hit?player.pos.x:tx,1.25,hit?player.pos.z:tz);
-  if(hit)damagePlayer(rand(5,11));
-  else if(los&&player.car&&Math.random()<0.5)damageCar(player.car,4);
+  const tgt=netNearestTarget(ped.pos.x,ped.pos.z);
+  const d=dist2d(ped.pos.x,ped.pos.z,tgt.x,tgt.z);
+  const hitChance=clamp(0.72-d*0.016-(Math.abs(tgt.speed)>5?0.18:0)-(!tgt.partner&&player.crouch?0.16:0),0.14,0.72);
+  const los=hasLineOfSight(ped.pos.x,ped.pos.z,tgt.x,tgt.z);
+  const hit=los&&Math.random()<hitChance&&!tgt.inCar;
+  const tx=tgt.x+rand(-0.7,0.7),tz=tgt.z+rand(-0.7,0.7);
+  spawnTracer(sx,1.42,sz,hit?tgt.x:tx,1.25,hit?tgt.z:tz);
+  if(hit){if(tgt.partner)netSend({t:"hurt",n:rand(5,11)});else damagePlayer(rand(5,11));}
+  else if(los&&tgt.inCar&&!tgt.partner&&player.car&&Math.random()<0.5)damageCar(player.car,4);
   alarmWitnesses(ped.pos.x,ped.pos.z,"shot",ped);
 }
 function makeHostile(ped,secs){
@@ -4299,27 +4302,31 @@ function updatePeds(dt){
     // hostil: pelea a puños o dispara según arquetipo
     if(ped.hostileT>0){
       ped.hostileT-=dt;
-      ped.heading=angleLerp(ped.heading,Math.atan2(player.pos.x-ped.pos.x,player.pos.z-ped.pos.z),clamp(dt*7,0,1));
+      const tgt=netNearestTarget(ped.pos.x,ped.pos.z);
+      const dTgt=dist2d(ped.pos.x,ped.pos.z,tgt.x,tgt.z);
+      ped.heading=angleLerp(ped.heading,Math.atan2(tgt.x-ped.pos.x,tgt.z-ped.pos.z),clamp(dt*7,0,1));
       let speed=0;
-      if(ped.armed&&dPlayer>7){
-        ped.state=dPlayer>26?"fight":"aim";
-        ped.mesh.animState=dPlayer>26?"run":"aim";
+      if(ped.armed&&dTgt>7){
+        ped.state=dTgt>26?"fight":"aim";
+        ped.mesh.animState=dTgt>26?"run":"aim";
         if(ped.gunMesh)ped.gunMesh.visible=true;
-        if(dPlayer>24)speed=4.9;
-        else if(dPlayer<9){ // busca distancia/cobertura lateral
+        if(dTgt>24)speed=4.9;
+        else if(dTgt<9){ // busca distancia/cobertura lateral
           ped.pos.x+=Math.cos(ped.heading)*dt*1.7;ped.pos.z-=Math.sin(ped.heading)*dt*1.7;
         }
-        if(dPlayer<30&&ped.shootCd<=0&&S.mode!=="menu"){
+        if(dTgt<30&&ped.shootCd<=0&&S.mode!=="menu"){
           npcShoot(ped);ped.shootCd=rand(0.85,1.6);
         }
       }else{
-        ped.state="fight";ped.mesh.animState=dPlayer>1.65?"run":"punch";
+        ped.state="fight";ped.mesh.animState=dTgt>1.65?"run":"punch";
         if(ped.gunMesh)ped.gunMesh.visible=!!ped.armed;
-        if(dPlayer>1.55)speed=5.0;
+        if(dTgt>1.55)speed=5.0;
         else if(ped.punchCd<=0&&S.mode!=="menu"){
           ped.mesh.animState="punch";ped.mesh.actionT=0;ped.punchCd=rand(0.85,1.25);
           punchSound();
-          if(!player.car){
+          if(tgt.partner&&!tgt.inCar){
+            netSend({t:"hurt",n:ped.archetype==="banda"?rand(7,12):rand(5,9)});
+          }else if(!player.car){
             damagePlayer(ped.archetype==="banda"?rand(7,12):rand(5,9));
             player.vel.x+=Math.sin(ped.heading)*3.2;player.vel.z+=Math.cos(ped.heading)*3.2;
             shake=Math.max(shake,0.28);
@@ -4426,6 +4433,8 @@ const officerState={pos:new THREE.Vector3(),active:false,name:"Agente Ruiz",arch
   health:100,armed:true,shootCd:1.2,coverT:0,shots:0,heading:0};
 const policeCars=[];
 function addStars(n,reason){
+  if(NET.phase==="playing"&&NET.role==="guest"&&!NET.applyingAuth)
+    netSend({t:"stars",n,reason});
   const before=S.stars;
   S.stars=clamp(S.stars+n,0,5);
   S.lastCrime=S.playTime; S.loseTimer=0;
@@ -4455,10 +4464,11 @@ function updatePolice(dt){
       car.pos.z=clamp(player.pos.z+Math.sin(a)*85,-960,960);
       car.speed=14;
     }
-    // persecución: apuntar un poco por delante del jugador
-    const pv=player.car?player.car.speed:player.speed;
-    const pf=player.car?carForward(player.car):{x:Math.sin(player.heading),z:Math.cos(player.heading)};
-    const tx=player.pos.x+pf.x*pv*0.55, tz=player.pos.z+pf.z*pv*0.55;
+    // persecución: al jugador más cercano de los dos (coop)
+    const tgt=netNearestTarget(car.pos.x,car.pos.z);
+    const pv=tgt.speed;
+    const pf={x:Math.sin(tgt.heading),z:Math.cos(tgt.heading)};
+    const tx=tgt.x+pf.x*pv*0.55, tz=tgt.z+pf.z*pv*0.55;
     const desired=Math.atan2(tx-car.pos.x,tz-car.pos.z);
     let dh=desired-car.heading;
     while(dh>Math.PI)dh-=Math.PI*2; while(dh<-Math.PI)dh+=Math.PI*2;
@@ -4560,7 +4570,7 @@ function forceExitCar(){
   const car=player.car;
   player.carAnim=null;player.carCooldown=0;player.carToggleQueued=false;
   if(car){car.speed=0;car.doorTarget=0;if(car.role==="player")car.role="parked";}
-  player.car=null;S.mode="foot";player.vel.x=0;player.vel.z=0;player.velY=0;
+  player.car=null;player.passenger=false;S.mode="foot";player.vel.x=0;player.vel.z=0;player.velY=0;
   player.mesh.group.visible=true;player.mesh.group.scale.set(1,1,1);
   player.mesh.group.rotation.x=0;player.mesh.group.rotation.z=0;
 }
@@ -4681,6 +4691,7 @@ document.addEventListener("fullscreenchange",()=>{
   else try{navigator.keyboard&&navigator.keyboard.unlock&&navigator.keyboard.unlock();}catch(err){}
 });
 addEventListener("keydown",e=>{
+  if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
   const gameKey=["Space","Tab","ArrowUp","ArrowDown","ArrowLeft","ArrowRight",
     "KeyW","KeyA","KeyS","KeyD","KeyC","KeyE","KeyF","KeyM","KeyN","KeyP","KeyQ","KeyR","KeyV",
     "ControlLeft","ControlRight"].includes(e.code);
@@ -4778,6 +4789,7 @@ function handleKey(code){
     else if(code==="KeyE"||code==="Escape")closeDialogue();
     return;
   }
+  if(code==="Enter"&&NET.phase==="playing"){netToggleChat(true);return;}
   if(code==="KeyN"){switchHero(otherHero().id);return;}
   if(code==="KeyF"){if(carjack)cancelCarjack();else toggleCar();}
   if(code==="KeyE")interact();
@@ -4831,6 +4843,15 @@ function toggleCar(){
   }
   const car=nearestCar(4.2);
   if(!car)return;
+  if(NET.phase==="playing"&&car===NET.remoteCar&&NET.partner&&NET.partner.car&&!NET.partner.car.passenger){
+    // subir de pasajero al coche que conduce tu compañero
+    player.car=car;player.passenger=true;S.mode="car";
+    player.pos.copy(car.pos);player.heading=car.heading;
+    player.mesh.group.visible=false;car.doorTarget=1;doorSound();
+    camYaw=car.heading;syncHeroFromPlayer();updateRadioTag();updateHUD();
+    toast("👥 De pasajero con "+otherHero().name+" · F para bajar");
+    return;
+  }
   if(activeInterior&&activeInterior.inside&&
      !playerInsideBuilding({x:car.pos.x,z:car.pos.z,w:0.1,d:0.1})&&
      dist2d(car.pos.x,car.pos.z,activeInterior.building.x,activeInterior.building.z)>
@@ -4867,6 +4888,15 @@ function enterCar(car,opts){
 }
 function exitCar(forced){
   const car=player.car; if(!car||player.carAnim)return;
+  if(player.passenger){
+    player.passenger=false;player.car=null;S.mode="foot";
+    const side={x:Math.cos(car.heading),z:-Math.sin(car.heading)};
+    player.pos.set(car.pos.x+side.x*2.15,0,car.pos.z+side.z*2.15);
+    collideCircle(player.pos,0.45,0,true);
+    player.mesh.group.visible=true;player.mesh.group.position.copy(player.pos);
+    player.heading=car.heading;doorSound();syncHeroFromPlayer();
+    updateRadioTag();updateHUD();return;
+  }
   const side={x:Math.cos(car.heading),z:-Math.sin(car.heading)};
   // lado de la puerta del conductor, en el suelo, sin atravesar nada
   const out={x:car.pos.x-side.x*2.15,z:car.pos.z-side.z*2.15};
@@ -5362,6 +5392,12 @@ function updatePlayerFoot(dt){
 }
 function updateDriving(dt){
   player.carCooldown=Math.max(0,(player.carCooldown||0)-dt);
+  if(player.passenger){
+    if(player.carToggleQueued&&player.carCooldown<=0){
+      player.carToggleQueued=false;exitCar(false);}
+    if(player.car){player.pos.copy(player.car.pos);player.heading=player.car.heading;}
+    syncHeroFromPlayer();return;
+  }
   if(player.carToggleQueued&&!player.carAnim&&player.carCooldown<=0){
     player.carToggleQueued=false;exitCar(false);return;}
   const car=player.car,t=CAR_TYPES[car.type];
@@ -5796,7 +5832,7 @@ function startMissionStep(){
   const step=currentStep();
   const suppressForce=_suppressHeroForce;_suppressHeroForce=false;
   const missionHero=activeMission()?activeMission().hero:null;
-  if(step&&activeStepIdx()===0&&!suppressForce&&missionHero&&missionHero!==S.hero&&S.mode!=="menu"){ // solo al empezar la misión: luego puedes cambiar libre con N
+  if(step&&activeStepIdx()===0&&!suppressForce&&NET.phase!=="playing"&&missionHero&&missionHero!==S.hero&&S.mode!=="menu"){ // solo al empezar la misión: luego puedes cambiar libre con N
     const to=HEROES[missionHero],from=activeHero();
     switchHero(missionHero,{say:[from.name,
       missionHero==="lola"
@@ -5871,6 +5907,9 @@ function missionEvent(kind){
 }
 function completeStep(){
   const step=currentStep(); if(!step)return;
+  if(NET.phase==="playing"&&NET.role==="guest"&&!NET.applyingAuth){
+    netSend({t:"claim",mission:S.mission,step:S.step});return;
+  }
   const mission=activeMission();
   const isReplay=S.replay!==null&&S.replay!==undefined;
   if(isReplay)S.replayStep++; else S.step++;
@@ -5897,6 +5936,7 @@ function completeStep(){
   }else jingle(true);
   updateHUD(); saveGame(true);
   startMissionStep();
+  if(NET.phase==="playing"&&NET.role==="host")netSendAuth(true);
 }
 function failStep(reason){
   subtitle("Misión fallida",reason+" Inténtalo de nuevo.",4);
@@ -5906,6 +5946,7 @@ function failStep(reason){
 }
 function updateMission(dt){
   const step=currentStep(); if(!step)return;
+  if(netPartnerObjectiveCheck())return;
   if(step.choice&&choicePending&&!S.choiceOpen&&!S.paused&&!S.mapOpen&&!S.invOpen&&!S.dialogueOpen){
     choicePending=false;S.choiceOpen=true;
     $("choiceMenu").classList.remove("hidden");
@@ -6035,6 +6076,13 @@ function updateMissionBox(tx,tz){
 $("btnChoiceLola").addEventListener("click",()=>chooseEnding(false));
 $("btnChoiceRocco").addEventListener("click",()=>chooseEnding(true));
 function chooseEnding(rocco){
+  if(NET.phase==="playing"&&NET.role==="guest"){
+    choicePending=false;S.choiceOpen=false;
+    $("choiceMenu").classList.add("hidden");
+    netSend({t:"choice",rocco:!!rocco});
+    toast("👥 Decisión enviada: el anfitrión la confirma");
+    return;
+  }
   choicePending=false;S.choiceOpen=false;
   $("choiceMenu").classList.add("hidden");
   if(rocco){
@@ -6055,6 +6103,8 @@ function chooseEnding(rocco){
    ============================================================ */
 let subtitleTimer=null,toastTimer=null;
 function subtitle(who,text,secs){
+  if(NET.phase==="playing"&&NET.role==="host"&&!NET.applyingAuth)
+    netSend({t:"sub",who,text});
   const el=$("subtitle");
   el.innerHTML="<b>"+who+":</b> "+text;
   el.classList.remove("hidden");
@@ -6535,6 +6585,7 @@ $("btnControlsBack").addEventListener("click",()=>showMenu(settingsReturn==="pau
 $("btnResume").addEventListener("click",()=>togglePause(false));
 $("btnSave").addEventListener("click",()=>{saveGame(false);});
 $("btnToMenu").addEventListener("click",()=>{
+  if(NET.phase==="playing"){netLeave(true);return;}
   saveGame(true);S.paused=false;S.mode="menu";
   $("hud").classList.add("hidden");showMenu("mainMenu");refreshContinue();
 });
@@ -6750,6 +6801,7 @@ function frame(){
     AU.engGain.gain.value*=0.82;
     if(!playing)AU.sirenGain.gain.value*=0.82;
   }
+  netTick(dt);
   updateDayNight(playing||S.mode==="menu"?dt:0);
   updateWeather(dt);
   updateSmoke(dt);
@@ -6817,6 +6869,644 @@ await bootPhase(92,"Abriendo el menú");
     if(window.__viceBoot)window.__viceBoot.fail(e); else throw e;
   }
 })();
+
+
+/* ============================================================
+   COOPERATIVO ONLINE 2 PERSONAS (v0.9)
+   Marco y Lola, uno cada jugador, historia compartida.
+   Conexión P2P WebRTC directa entre los dos PCs.
+   Señalización gratuita sin cuentas ni servidor propio:
+   servidor público de PeerJS (0.peerjs.com) hablando su
+   protocolo por WebSocket, sin librerías. El código de sala
+   es el id del anfitrión: vicestate-XXXXXX.
+   STUN público de Google/Twilio. Sin TURN de pago: con NAT
+   estricta en ambos lados puede no conectar (mensaje claro).
+   Anfitrión autoritativo: misión/paso, dinero e inventario
+   compartidos, estrellas, hora y clima. Salud de cada uno.
+   ============================================================ */
+const NET={role:null,phase:"off",code:null,ws:null,pc:null,dc:null,
+  myHero:null,partnerHero:null,partnerPick:null,myPick:null,
+  connected:false,ping:null,lastPing:0,lastState:0,lastAuth:0,
+  partner:null,partnerPrev:null,partnerAt:0,remoteCar:null,
+  reconnectT:0,leaving:false,chatOpen:false,applyingAuth:false,
+  guestMoneySeen:null,started:false,storyMode:"continue",guestId:null};
+function netActive(){return NET.phase==="playing"||NET.phase==="lobby";}
+function netSend(obj){
+  if(NET.dc&&NET.dc.readyState==="open"){
+    try{NET.dc.send(JSON.stringify(obj));return true;}catch(e){}
+  }
+  return false;
+}
+function netStatus(text){const el=$("onlineStatus");if(el)el.innerHTML=text;}
+function netRoomCode(){
+  const chars="ABCDEFGHJKMNPQRSTUVWXYZ23456789";let c="";
+  for(let i=0;i<6;i++)c+=chars[Math.floor(Math.random()*chars.length)];
+  return c;
+}
+function netSignalSend(obj){
+  if(NET.ws&&NET.ws.readyState===1)NET.ws.send(JSON.stringify(obj));
+}
+function netOpenSignal(myId,onOpen){
+  const token=Math.random().toString(36).slice(2)+Date.now().toString(36);
+  const ws=new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id="+
+    encodeURIComponent(myId)+"&token="+encodeURIComponent(token));
+  NET.ws=ws;
+  ws.onmessage=e=>{
+    let m;try{m=JSON.parse(e.data);}catch(err){return;}
+    if(m.type==="OPEN"){onOpen&&onOpen();}
+    else if(m.type==="ID-TAKEN"){
+      netStatus("⚠️ Ese código de sala ya está en uso. Crea otra sala.");
+    }else if(m.type==="OFFER"&&NET.role==="host"){
+      netAcceptOffer(m);
+    }else if(m.type==="ANSWER"&&NET.pc){
+      NET.pc.setRemoteDescription(m.payload.sdp).catch(()=>{});
+    }else if(m.type==="CANDIDATE"&&NET.pc&&m.payload&&m.payload.candidate){
+      NET.pc.addIceCandidate(m.payload.candidate).catch(()=>{});
+    }else if(m.type==="EXPIRE"){
+      if(NET.role==="guest"&&NET.phase==="lobby")
+        netStatus("⚠️ No existe esa sala o el anfitrión se ha ido. Revisa el código.");
+    }
+  };
+  ws.onerror=()=>{};
+  ws.onclose=()=>{
+    if(NET.ws===ws)NET.ws=null;
+    // la señalización solo hace falta para conectar/reconectar
+    if(netActive()&&!NET.leaving&&!NET.connected)netScheduleReconnect();
+  };
+  return ws;
+}
+function netNewPC(dstId){
+  if(NET.pc){try{NET.pc.close();}catch(e){}}
+  const pc=new RTCPeerConnection({iceServers:[
+    {urls:"stun:stun.l.google.com:19302"},
+    {urls:"stun:global.stun.twilio.com:3478"}]});
+  NET.pc=pc;
+  pc.onicecandidate=e=>{
+    if(e.candidate)netSignalSend({type:"CANDIDATE",dst:dstId,
+      payload:{candidate:{candidate:e.candidate.candidate,
+        sdpMid:e.candidate.sdpMid,sdpMLineIndex:e.candidate.sdpMLineIndex},
+        type:"data",connectionId:"vice-coop"}});
+  };
+  pc.onconnectionstatechange=()=>{
+    if(pc.connectionState==="connected"){
+      NET.connected=true;NET.reconnectT=0;
+      if(NET.phase==="playing")toast("👥 Compañero conectado");
+      netRenderLobby();netUpdateHud();
+    }else if(["disconnected","failed","closed"].includes(pc.connectionState)){
+      if(NET.connected&&NET.phase==="playing")
+        toast("👥 Conexión perdida: intentando reconectar…");
+      NET.connected=false;netUpdateHud();
+      if(netActive()&&!NET.leaving)netScheduleReconnect();
+    }
+  };
+  return pc;
+}
+function netWireDC(dc){
+  NET.dc=dc;
+  dc.onopen=()=>{
+    NET.connected=true;NET.reconnectT=0;
+    netSend({t:"hello",role:NET.role,pick:NET.myPick,
+      hero:NET.myHero,phase:NET.phase});
+    netRenderLobby();netUpdateHud();
+    if(NET.phase==="playing"){
+      toast("👥 Reconectado con tu compañero");
+      if(NET.role==="host")netSendAuth(true);
+    }
+  };
+  dc.onclose=()=>{
+    if(NET.dc===dc)NET.dc=null;
+    NET.connected=false;netUpdateHud();
+    if(netActive()&&!NET.leaving)netScheduleReconnect();
+  };
+  dc.onmessage=e=>{
+    let m;try{m=JSON.parse(e.data);}catch(err){return;}
+    netOnMessage(m);
+  };
+}
+async function netAcceptOffer(m){
+  NET.guestId=m.src;
+  const pc=netNewPC(m.src);
+  pc.ondatachannel=e=>netWireDC(e.channel);
+  try{
+    await pc.setRemoteDescription(m.payload.sdp);
+    const ans=await pc.createAnswer();
+    await pc.setLocalDescription(ans);
+    netSignalSend({type:"ANSWER",dst:m.src,
+      payload:{sdp:pc.localDescription,type:"data",connectionId:"vice-coop"}});
+  }catch(e){netStatus("⚠️ Error al aceptar la conexión: "+e.message);}
+}
+async function netGuestConnect(){
+  const hostId="vicestate-"+NET.code;
+  const pc=netNewPC(hostId);
+  const dc=pc.createDataChannel("vice-coop",{ordered:true});
+  netWireDC(dc);
+  try{
+    const offer=await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    netSignalSend({type:"OFFER",dst:hostId,
+      payload:{sdp:pc.localDescription,type:"data",
+        connectionId:"vice-coop",label:"vice-coop",reliable:true,
+        serialization:"json",browser:"vice-state"}});
+  }catch(e){netStatus("⚠️ Error al conectar: "+e.message);}
+  // NAT estricta: si en 20 s no hay canal, decirlo claro
+  setTimeout(()=>{
+    if(netActive()&&!NET.connected&&NET.role==="guest"&&NET.phase==="lobby")
+      netStatus("⚠️ No se ha podido conectar. Suele ser la NAT estricta de algún router: "+
+        "sin un servidor TURN de pago no hay paso directo. Probad en la misma wifi, "+
+        "o que el otro cree la sala.");
+  },20000);
+}
+function netScheduleReconnect(){
+  if(NET.leaving||!netActive()||NET.reconnectT>0)return;
+  NET.reconnectT=4; // netTick cuenta atrás y reintenta
+}
+function netReconnectNow(){
+  if(NET.leaving||!netActive()||NET.connected)return;
+  if(NET.role==="guest"){
+    const myId="vicestate-guest-"+NET.code+"-"+Math.random().toString(36).slice(2,7);
+    netOpenSignal(myId,()=>netGuestConnect());
+  }else if(NET.role==="host"){
+    // el anfitrión vuelve a anunciar su sala y espera al invitado
+    netOpenSignal("vicestate-"+NET.code,null);
+  }
+}
+/* ---------- Sala y elección de protagonista ---------- */
+function netOpenOnline(){
+  audioInit();
+  showMenu(null);
+  $("onlineMenu").classList.remove("hidden");
+  $("onlineHome").classList.remove("hidden");
+  $("onlineLobby").classList.add("hidden");
+  netStatus("Crea una sala y pasa el código, o únete a la de tu compañero.");
+}
+function netCloseOnline(){
+  $("onlineMenu").classList.add("hidden");
+  if(S.mode==="menu")showMenu("mainMenu");
+}
+function netCreateRoom(){
+  NET.role="host";NET.phase="lobby";NET.leaving=false;NET.started=false;
+  NET.code=netRoomCode();NET.myPick=null;NET.partnerPick=null;
+  NET.myHero=null;NET.partnerHero=null;
+  $("onlineHome").classList.add("hidden");
+  $("onlineLobby").classList.remove("hidden");
+  $("roomCode").textContent=NET.code;
+  $("coopStory").disabled=false;
+  netStatus("Sala creada. Elige si quieres ser Marco o Lola y espera a tu compañero…");
+  netRenderLobby();
+  netOpenSignal("vicestate-"+NET.code,()=>{
+    netStatus("Sala lista con el código <b>"+NET.code+"</b>. Elige protagonista y espera a tu compañero…");
+  });
+}
+function netJoinRoom(code){
+  code=String(code||"").trim().toUpperCase();
+  if(code.length!==6){netStatus("⚠️ El código tiene 6 letras/números.");return;}
+  NET.role="guest";NET.phase="lobby";NET.leaving=false;NET.started=false;
+  NET.code=code;NET.myPick=null;NET.partnerPick=null;
+  NET.myHero=null;NET.partnerHero=null;
+  $("onlineHome").classList.add("hidden");
+  $("onlineLobby").classList.remove("hidden");
+  $("roomCode").textContent=code;
+  $("coopStory").disabled=true;
+  netStatus("Conectando con la sala "+code+"…");
+  netRenderLobby();
+  const myId="vicestate-guest-"+code+"-"+Math.random().toString(36).slice(2,7);
+  netOpenSignal(myId,()=>netGuestConnect());
+}
+function netPickHero(hero){
+  if(NET.phase!=="lobby")return;
+  if(NET.partnerPick===hero){
+    netStatus("Ese protagonista ya lo ha elegido tu compañero: te toca el otro.");
+    return;
+  }
+  NET.myPick=hero;
+  netSend({t:"pick",hero});
+  netRenderLobby();
+}
+function netRenderLobby(){
+  const mine=NET.myPick,partner=NET.partnerPick;
+  for(const id of ["marco","lola"]){
+    const card=$(id==="marco"?"pickMarco":"pickLola");
+    const who=$(id==="marco"?"pickMarcoWho":"pickLolaWho");
+    if(!card)continue;
+    card.classList.toggle("mine",mine===id);
+    card.classList.toggle("taken",partner===id&&mine!==id);
+    who.textContent=mine===id?"✓ Tú":partner===id?"✓ Tu compañero":"Libre";
+  }
+  const ready=NET.connected&&mine&&partner&&mine!==partner;
+  const btn=$("btnStartCoop");
+  if(btn){
+    btn.classList.toggle("hidden",NET.role!=="host");
+    btn.disabled=!ready;
+    btn.textContent=ready?"▶ Empezar juntos":
+      !NET.connected?"Esperando a tu compañero…":"Que cada uno elija protagonista";
+  }
+  if(NET.phase==="lobby"&&NET.connected){
+    if(mine&&partner&&mine!==partner)
+      netStatus(NET.role==="host"
+        ?"¡Listos! Tú eres <b>"+HEROES[mine].name+"</b> y tu compañero <b>"+HEROES[partner].name+"</b>. Pulsa Empezar juntos."
+        :"¡Listos! Tú eres <b>"+HEROES[mine].name+"</b>. Esperando a que el anfitrión empiece…");
+    else if(mine)
+      netStatus("Tú eres <b>"+HEROES[mine].name+"</b>. Tu compañero se queda con el otro protagonista.");
+    else if(partner)
+      netStatus("Tu compañero ha elegido <b>"+HEROES[partner].name+"</b>: a ti te toca el otro. Tócalo para confirmar.");
+    else netStatus("Compañero conectado. Elegid protagonista: uno Marco y el otro Lola.");
+  }
+}
+function netStartCoop(){
+  if(NET.role!=="host")return;
+  NET.storyMode=$("coopStory").value;
+  NET.myHero=NET.myPick;NET.partnerHero=NET.partnerPick;
+  const fromSave=NET.storyMode==="continue"&&!!loadSave();
+  netBeginPlay(fromSave);
+  netSend({t:"start",yourHero:NET.partnerHero,auth:netAuthSnapshot()});
+  NET.phase="playing";NET.started=true;
+  netUpdateHud();
+}
+function netBeginPlay(fromSave){
+  $("onlineMenu").classList.add("hidden");
+  S.hero=NET.myHero||"marco";
+  beginPlay(fromSave);
+  // empezar juntos: el otro protagonista aparece a tu lado
+  const other=otherHero();
+  other.pos.set(player.pos.x+2.4,0,player.pos.z+0.6);
+  other.heading=player.heading;
+  other.mesh.group.position.copy(other.pos);
+  other.mesh.group.visible=true;
+  if(other.label)other.label.visible=true;
+  $("btnLeaveCoop").classList.remove("hidden");
+  subtitle("Cooperativo","Eres "+activeHero().name+". Tu compañero es "+
+    other.name+": pasad la historia juntos. Enter para chatear.",5);
+}
+function netLeave(toMenu){
+  NET.leaving=true;
+  netSend({t:"bye"});
+  setTimeout(()=>{
+    try{NET.dc&&NET.dc.close();}catch(e){}
+    try{NET.pc&&NET.pc.close();}catch(e){}
+    try{NET.ws&&NET.ws.close();}catch(e){}
+  },120);
+  if(NET.remoteCar){removeCar(NET.remoteCar);NET.remoteCar=null;}
+  NET.role=null;NET.phase="off";NET.connected=false;NET.partner=null;
+  NET.myHero=null;NET.partnerHero=null;NET.started=false;
+  $("btnLeaveCoop").classList.add("hidden");
+  $("coopHud").classList.add("hidden");
+  $("onlineMenu").classList.add("hidden");
+  if(toMenu){
+    saveGame(true);S.paused=false;S.mode="menu";
+    $("hud").classList.add("hidden");showMenu("mainMenu");refreshContinue();
+  }else toast("Has salido del cooperativo: sigues en solitario (N para cambiar)");
+}
+/* ---------- Estado autoritativo del anfitrión ---------- */
+function netAuthSnapshot(){
+  return {mission:S.mission,step:S.step,storyDone:S.storyDone,
+    money:S.money,stars:S.stars,timeH:S.timeH,raining:S.raining,
+    inventory:Object.assign({},S.inventory),
+    deliver:deliverTarget?{x:deliverTarget.x,z:deliverTarget.z,
+      reward:deliverReward,stars:deliverStars}:null};
+}
+function netSendAuth(force){
+  if(NET.role!=="host"||NET.phase!=="playing")return;
+  netSend({t:"auth",auth:netAuthSnapshot()});
+}
+function netApplyAuth(a){
+  if(!a)return;
+  NET.applyingAuth=true;
+  const missionChanged=a.mission!==S.mission||a.step!==S.step||
+    a.storyDone!==S.storyDone;
+  S.money=a.money;S.stars=a.stars;
+  if(Math.abs(a.timeH-S.timeH)>0.08)S.timeH=a.timeH;
+  if(S.settings.weather==="auto")S.raining=!!a.raining;
+  if(a.inventory)S.inventory=Object.assign(S.inventory,a.inventory);
+  NET.guestMoneySeen=a.money;
+  if(missionChanged){
+    S.mission=a.mission;S.step=a.step;S.storyDone=a.storyDone;
+    S.replay=null;S.replayStep=0;
+    if(a.deliver){deliverTarget={x:a.deliver.x,z:a.deliver.z};
+      deliverReward=a.deliver.reward;deliverStars=a.deliver.stars;}
+    else if(!currentStep()||!currentStep().deliver)deliverTarget=null;
+    _suppressHeroForce=true;
+    startMissionStep();
+    jingle(true);
+  }
+  updateHUD();
+  NET.applyingAuth=false;
+}
+/* ---------- Mensajes ---------- */
+function netOnMessage(m){
+  if(m.t==="hello"){
+    if(m.pick&&m.pick!==NET.myPick)NET.partnerPick=m.pick;
+    if(m.hero)NET.partnerHero=m.hero;
+    if(NET.phase==="playing"&&NET.role==="host"){
+      // reconexión en plena partida: reenviar el estado compartido
+      netSend({t:"resume",yourHero:NET.partnerHero,auth:netAuthSnapshot()});
+    }
+    netRenderLobby();
+  }else if(m.t==="pick"){
+    if(m.hero===NET.myPick){
+      // choque: quien llegó primero se lo queda; el otro cambia
+      netSend({t:"pickTaken",hero:m.hero});
+      NET.partnerPick=m.hero===NET.myPick?NET.partnerPick:m.hero;
+    }else NET.partnerPick=m.hero;
+    netRenderLobby();
+  }else if(m.t==="pickTaken"){
+    if(NET.myPick===m.hero){
+      NET.myPick=m.hero==="marco"?"lola":"marco";
+      NET.partnerPick=m.hero;
+      netSend({t:"pick",hero:NET.myPick});
+      netStatus("Tu compañero llegó antes a ese protagonista: tú eres <b>"+
+        HEROES[NET.myPick].name+"</b>.");
+    }
+    netRenderLobby();
+  }else if(m.t==="start"&&NET.role==="guest"){
+    NET.myHero=m.yourHero;
+    NET.partnerHero=m.yourHero==="marco"?"lola":"marco";
+    NET.phase="playing";NET.started=true;
+    netBeginPlay(false);
+    netApplyAuth(m.auth);
+    // nacer junto al anfitrión cuando llegue su primer estado
+    NET.spawnNearPartner=true;
+    netUpdateHud();
+  }else if(m.t==="resume"&&NET.role==="guest"){
+    if(NET.phase!=="playing"){
+      NET.myHero=m.yourHero||NET.myHero||"lola";
+      NET.partnerHero=NET.myHero==="marco"?"lola":"marco";
+      NET.phase="playing";NET.started=true;
+      netBeginPlay(false);
+    }
+    netApplyAuth(m.auth);
+    toast("👥 Reconectado: la historia sigue donde iba");
+    netUpdateHud();
+  }else if(m.t==="state"){
+    NET.partnerPrev=NET.partner;
+    NET.partner=m;NET.partnerAt=performance.now();
+    if(NET.spawnNearPartner&&m.x!==undefined){
+      NET.spawnNearPartner=false;
+      player.pos.set(m.x+2.4,0,m.z+0.6);player.heading=m.heading||0;
+      camYaw=player.heading;syncHeroFromPlayer();
+      camera.position.set(player.pos.x-Math.sin(camYaw)*6,3,player.pos.z-Math.cos(camYaw)*6);
+    }
+  }else if(m.t==="auth"&&NET.role==="guest"){
+    netApplyAuth(m.auth);
+  }else if(m.t==="claim"&&NET.role==="host"){
+    // el invitado ha completado el objetivo: cuenta para los dos
+    if(m.mission===S.mission&&m.step===S.step&&currentStep()){
+      toast("👥 Tu compañero ha completado el objetivo");
+      completeStep();
+      netSendAuth(true);
+    }
+  }else if(m.t==="choice"&&NET.role==="host"){
+    if(currentStep()&&currentStep().choice){chooseEnding(!!m.rocco);netSendAuth(true);}
+  }else if(m.t==="stars"&&NET.role==="host"){
+    addStars(m.n||1,m.reason||"Tu compañero ha liado una…");
+    netSendAuth(true);
+  }else if(m.t==="money"&&NET.role==="host"){
+    S.money=Math.max(0,S.money+(m.delta||0));updateHUD();netSendAuth(true);
+  }else if(m.t==="hurt"){
+    damagePlayer(m.n||5);
+  }else if(m.t==="sub"){
+    subtitle(m.who,m.text,4.6);
+  }else if(m.t==="chat"){
+    netChatLine(HEROES[NET.partnerHero||"marco"].name,m.text);
+  }else if(m.t==="ping"){
+    netSend({t:"pong",ts:m.ts});
+  }else if(m.t==="pong"){
+    NET.ping=Math.round(performance.now()-m.ts);
+    netUpdateHud();
+  }else if(m.t==="bye"){
+    toast("👥 Tu compañero ha salido: sigues en solitario");
+    NET.connected=false;NET.partner=null;
+    if(NET.remoteCar){removeCar(NET.remoteCar);NET.remoteCar=null;}
+    netLeave(false);
+  }
+}
+/* ---------- Sincronización por frame ---------- */
+function netLocalState(){
+  const car=player.car;
+  return {t:"state",x:player.pos.x,y:player.pos.y,z:player.pos.z,
+    heading:player.heading,speed:player.speed||0,
+    anim:player.mesh.animState||"idle",crouch:!!player.crouch,
+    health:Math.round(S.health),armor:Math.round(S.armor),
+    mode:S.mode,interior:!!(activeInterior&&activeInterior.inside),
+    car:car?{type:car.type,color:car.color,x:car.pos.x,z:car.pos.z,
+      heading:car.heading,speed:car.speed,health:Math.round(car.health),
+      fuel:Math.round(car.fuel),passenger:!!player.passenger,
+      parts:car.parts}:null};
+}
+function netTick(dt){
+  if(!netActive())return;
+  if(NET.reconnectT>0){
+    NET.reconnectT-=dt;
+    if(NET.reconnectT<=0)netReconnectNow();
+  }
+  if(!NET.connected)return;
+  const now=performance.now();
+  if(NET.phase==="playing"&&now-NET.lastState>66){ // ~15 Hz
+    NET.lastState=now;
+    netSend(netLocalState());
+  }
+  if(now-NET.lastPing>2000){
+    NET.lastPing=now;
+    netSend({t:"ping",ts:now});
+  }
+  if(NET.role==="host"&&NET.phase==="playing"&&now-NET.lastAuth>500){
+    NET.lastAuth=now;netSendAuth();
+  }
+  if(NET.role==="guest"&&NET.phase==="playing"&&NET.guestMoneySeen!==null){
+    const delta=S.money-NET.guestMoneySeen;
+    if(delta!==0){NET.guestMoneySeen=S.money;netSend({t:"money",delta});}
+  }
+  netUpdatePartner(dt);
+}
+function netUpdatePartner(dt){
+  const p=NET.partner;
+  if(NET.phase!=="playing"||!p)return;
+  const h=otherHero();
+  const stale=performance.now()-NET.partnerAt>2500;
+  // interpolación suave hacia el último estado (con extrapolación corta)
+  const k=clamp(dt*10,0,1);
+  const tx=p.x+Math.sin(p.heading||0)*(p.speed||0)*0.05;
+  const tz=p.z+Math.cos(p.heading||0)*(p.speed||0)*0.05;
+  if(dist2d(h.pos.x,h.pos.z,tx,tz)>60)h.pos.set(tx,p.y||0,tz); // teletransporte
+  else{
+    h.pos.x+=(tx-h.pos.x)*k;
+    h.pos.z+=(tz-h.pos.z)*k;
+    h.pos.y+=((p.y||0)-h.pos.y)*k;
+  }
+  h.heading=angleLerp(h.heading,p.heading||0,k);
+  h.health=p.health!==undefined?p.health:h.health;
+  h.armor=p.armor!==undefined?p.armor:h.armor;
+  // coche del compañero
+  if(p.car&&!p.car.passenger){
+    if(!NET.remoteCar||NET.remoteCar.type!==p.car.type){
+      if(NET.remoteCar)removeCar(NET.remoteCar);
+      NET.remoteCar=spawnCar(p.car.type,p.car.x,p.car.z,p.car.heading,
+        p.car.color,{role:"remote",owned:true});
+      NET.remoteCar.driverArchetype=null;removeDriverVisual(NET.remoteCar);
+    }
+    const rc=NET.remoteCar;
+    rc.color=p.car.color;
+    if(rc.paint)rc.paint.color.setHex(p.car.color);
+    const ck=clamp(dt*12,0,1);
+    if(dist2d(rc.pos.x,rc.pos.z,p.car.x,p.car.z)>60)rc.pos.set(p.car.x,0,p.car.z);
+    else{rc.pos.x+=(p.car.x-rc.pos.x)*ck;rc.pos.z+=(p.car.z-rc.pos.z)*ck;}
+    rc.heading=angleLerp(rc.heading,p.car.heading,ck);
+    rc.speed=p.car.speed;rc.health=p.car.health;rc.fuel=p.car.fuel;
+    if(p.car.parts){rc.parts=p.car.parts;applyCarDamageVisual(rc);}
+    syncCarMesh(rc,dt);
+    h.car=rc;
+    h.pos.copy(rc.pos);
+    h.mesh.group.visible=rc.type==="moto";
+    if(rc.type==="moto"){
+      h.mesh.group.position.set(rc.pos.x,0.42,rc.pos.z);
+      h.mesh.group.rotation.y=rc.heading;
+    }
+  }else{
+    if(NET.remoteCar&&player.car!==NET.remoteCar){
+      removeCar(NET.remoteCar);NET.remoteCar=null;
+    }
+    h.car=p.car&&p.car.passenger?player.car:null;
+    h.mesh.group.visible=!(p.car&&p.car.passenger);
+    h.mesh.group.position.copy(h.pos);
+    h.mesh.group.rotation.y=h.heading;
+    h.mesh.baseY=h.pos.y;
+    h.mesh.animState=p.anim||"idle";
+    h.mesh.crouchAmt=p.crouch?1:0;
+    if(!stale)animatePerson(h.mesh,p.speed||0,dt);
+  }
+  if(h.label){
+    if(h.label.parent!==h.mesh.group)h.mesh.group.add(h.label);
+    const d=dist2d(h.pos.x,h.pos.z,player.pos.x,player.pos.z);
+    h.label.visible=d<90&&h.mesh.group.visible;
+  }
+  // pasajero: mi coche es el del compañero, sigo su transform
+  if(player.passenger&&NET.remoteCar&&player.car===NET.remoteCar){
+    player.pos.copy(NET.remoteCar.pos);
+    player.heading=NET.remoteCar.heading;
+    syncHeroFromPlayer();
+  }
+}
+function netNearestTarget(x,z){
+  // objetivo de policía/bandas: el jugador más cercano de los dos
+  const mine={x:player.pos.x,z:player.pos.z,partner:false,
+    speed:player.car?player.car.speed:player.speed,
+    heading:player.car?player.car.heading:player.heading,inCar:!!player.car};
+  if(NET.phase!=="playing"||!NET.partner)return mine;
+  const pp=otherHero().pos;
+  const dMine=dist2d(x,z,mine.x,mine.z),dPartner=dist2d(x,z,pp.x,pp.z);
+  if(dPartner<dMine)return {x:pp.x,z:pp.z,partner:true,
+    speed:NET.partner.car?NET.partner.car.speed:(NET.partner.speed||0),
+    heading:NET.partner.heading||0,inCar:!!NET.partner.car};
+  return mine;
+}
+function netPartnerPos(){
+  if(NET.phase!=="playing"||!NET.partner)return null;
+  return otherHero().pos;
+}
+/* El anfitrión comprueba también al compañero para los objetivos:
+   lo que complete cualquiera cuenta para los dos. */
+function netPartnerObjectiveCheck(){
+  if(NET.role!=="host"||NET.phase!=="playing")return false;
+  const step=currentStep();if(!step)return false;
+  const pp=netPartnerPos();if(!pp)return false;
+  const p=NET.partner;
+  if(step.kind==="defend"||step.kind==="stay"){
+    if(dist2d(pp.x,pp.z,step.x,step.z)<(step.r||30)){
+      missionStayT+=1/60;
+      if(missionStayT>=(step.secs||20)){completeStep();netSendAuth(true);return true;}
+    }
+    return false;
+  }
+  if(step.kind==="steal"){
+    if(p.car&&dist2d(pp.x,pp.z,step.x,step.z)<26){
+      // ha cogido un coche en la zona del objetivo
+      completeStep();netSendAuth(true);return true;
+    }
+    return false;
+  }
+  if(step.kind==="interior"){
+    if(p.interior){completeStep();netSendAuth(true);return true;}
+    return false;
+  }
+  if(step.race||step.kind==="race")return false; // el anfitrión marca los puntos
+  if(step.choice||step.paint||step.kind==="negotiate"||
+     step.kind==="chase"||step.kind==="escort"||step.escape||step.kind==="escape")
+    return false;
+  let tx=step.x,tz=step.z,r=step.r||6;
+  if(step.deliver){
+    if(!deliverTarget||(deliverStars>0&&S.stars>0))return false;
+    tx=deliverTarget.x;tz=deliverTarget.z;r=8;
+  }
+  if(tx===undefined)return false;
+  if(step.needCar&&!p.car)return false;
+  if(dist2d(pp.x,pp.z,tx,tz)<r){
+    toast("👥 Tu compañero ha llegado al objetivo");
+    completeStep();netSendAuth(true);return true;
+  }
+  return false;
+}
+/* ---------- HUD y chat ---------- */
+function netUpdateHud(){
+  const el=$("coopHud");if(!el)return;
+  if(NET.phase!=="playing"){el.classList.add("hidden");return;}
+  el.classList.remove("hidden");
+  const partnerName=NET.partnerHero?HEROES[NET.partnerHero].name:"Compañero";
+  const pHealth=NET.partner?NET.partner.health:"—";
+  el.innerHTML="<span class=\"dot\">●</span> "+partnerName+
+    " · ❤ "+pHealth+"<br>"+
+    (NET.connected?("Ping "+(NET.ping===null?"—":NET.ping+" ms")+
+      " · sala "+NET.code+" · Enter: chat")
+      :"Reconectando…");
+}
+function netChatLine(who,text){
+  const log=$("chatLog");if(!log)return;
+  const div=document.createElement("div");
+  const b=document.createElement("b");b.textContent=who+": ";
+  div.appendChild(b);
+  div.appendChild(document.createTextNode(String(text).slice(0,140)));
+  log.appendChild(div);
+  while(log.children.length>6)log.removeChild(log.firstChild);
+  setTimeout(()=>{div.style.opacity=0.35;},7000);
+  setTimeout(()=>{if(div.parentNode)div.parentNode.removeChild(div);},14000);
+}
+function netToggleChat(open){
+  NET.chatOpen=open;
+  $("chatInputWrap").classList.toggle("hidden",!open);
+  if(open){
+    if(document.exitPointerLock)document.exitPointerLock();
+    const inp=$("chatInput");inp.value="";inp.focus();
+  }else{
+    $("chatInput").blur();
+  }
+}
+$("chatInput").addEventListener("keydown",e=>{
+  e.stopPropagation();
+  if(e.code==="Enter"){
+    const text=$("chatInput").value.trim();
+    if(text){
+      netChatLine(activeHero().name,text);
+      netSend({t:"chat",text});
+    }
+    netToggleChat(false);
+  }else if(e.code==="Escape"){
+    netToggleChat(false);
+  }
+});
+$("btnOnline").addEventListener("click",netOpenOnline);
+$("btnCreateRoom").addEventListener("click",netCreateRoom);
+$("btnJoinRoom").addEventListener("click",()=>netJoinRoom($("joinCode").value));
+$("joinCode").addEventListener("keydown",e=>{
+  e.stopPropagation();
+  if(e.code==="Enter")netJoinRoom($("joinCode").value);
+});
+$("pickMarco").addEventListener("click",()=>netPickHero("marco"));
+$("pickLola").addEventListener("click",()=>netPickHero("lola"));
+$("btnStartCoop").addEventListener("click",netStartCoop);
+$("btnOnlineBack").addEventListener("click",()=>{
+  if(netActive()&&NET.phase==="lobby")netLeave(false);
+  netCloseOnline();
+});
+$("btnLeaveCoop").addEventListener("click",()=>netLeave(true));
+
 
 /* ============================================================
    Hooks de verificación automatizada (solo para tests)
@@ -7005,6 +7695,23 @@ window.__VICE__={
     return best?{type:best.type,x:best.x,z:best.z,w:best.w,d:best.d,h:best.h,
       doorX:best.doorX,doorZ:best.doorZ,dist:Math.round(bd)}:null;
   },
+  net:()=>({role:NET.role,phase:NET.phase,code:NET.code,connected:NET.connected,
+    ping:NET.ping,myHero:NET.myHero,partnerHero:NET.partnerHero,
+    myPick:NET.myPick,partnerPick:NET.partnerPick,passenger:!!player.passenger,
+    partner:NET.partner?{x:Math.round(otherHero().pos.x*10)/10,
+      z:Math.round(otherHero().pos.z*10)/10,health:NET.partner.health,
+      inCar:!!NET.partner.car,passenger:!!(NET.partner.car&&NET.partner.car.passenger)}:null,
+    remoteCar:!!NET.remoteCar}),
+  netCreate:()=>{netCreateRoom();return NET.code;},
+  netJoin:(code)=>{netJoinRoom(code);return NET.code;},
+  netPick:(hero)=>netPickHero(hero),
+  netStart:()=>netStartCoop(),
+  netChat:(text)=>{netChatLine(activeHero().name,text);netSend({t:"chat",text});},
+  netDrop:()=>{ // simula caída de conexión para probar reconexión
+    try{NET.dc&&NET.dc.close();}catch(e){}
+    try{NET.pc&&NET.pc.close();}catch(e){}
+    NET.connected=false;netScheduleReconnect();},
+  netLeave:()=>netLeave(true),
   gotoBuildingDoor:(type)=>{
     const info=window.__VICE__.buildingDoor(type);
     if(!info)return null;
