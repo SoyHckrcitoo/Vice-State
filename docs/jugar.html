@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VICE STATE v0.9 — Marco y Lola · Cooperativo online</title>
+<title>VICE STATE v0.9.1 — Marco y Lola · Cooperativo online</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{width:100%;height:100%;overflow:hidden;background:#160b24;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#fff}
@@ -186,7 +186,7 @@
     <button class="btn" id="btnOnline">👥 Online cooperativo</button>
     <button class="btn" id="btnSettings">Configuración</button>
     <button class="btn" id="btnControls">Controles</button>
-    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.9 · cooperativo online para 2 · 91 misiones en 5 capítulos · Tab inventario · N cambiar · E hablar · F coche · V cámara</div>
+    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.9.1 · cooperativo online para 2 · 91 misiones en 5 capítulos · Tab inventario · N cambiar · E hablar · F coche · V cámara</div>
   </div>
 </div>
 
@@ -62125,6 +62125,13 @@ const CAR_DATA={"sedan":"data:model/gltf-binary;base64,Z2xURgIAAACcNgQADCUAAEpTT
 ;(async()=>{
 const bootPhase=(pct,text)=>window.__viceBoot?window.__viceBoot.setPhase(pct,text):Promise.resolve();
 await bootPhase(8,"Preparando España");
+/* Cooperativo: NET se declara ANTES de init()/frame() (v0.9.1: TDZ) */
+const NET={role:null,phase:"off",code:null,ws:null,pc:null,dc:null,
+  myHero:null,partnerHero:null,partnerPick:null,myPick:null,
+  connected:false,ping:null,lastPing:0,lastState:0,lastAuth:0,
+  partner:null,partnerPrev:null,partnerAt:0,remoteCar:null,
+  reconnectT:0,leaving:false,chatOpen:false,applyingAuth:false,
+  guestMoneySeen:null,started:false,storyMode:"continue",guestId:null};
 const $ = id => document.getElementById(id);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp = (a,b,t)=>a+(b-a)*t;
@@ -68994,12 +69001,6 @@ await bootPhase(92,"Abriendo el menú");
    Anfitrión autoritativo: misión/paso, dinero e inventario
    compartidos, estrellas, hora y clima. Salud de cada uno.
    ============================================================ */
-const NET={role:null,phase:"off",code:null,ws:null,pc:null,dc:null,
-  myHero:null,partnerHero:null,partnerPick:null,myPick:null,
-  connected:false,ping:null,lastPing:0,lastState:0,lastAuth:0,
-  partner:null,partnerPrev:null,partnerAt:0,remoteCar:null,
-  reconnectT:0,leaving:false,chatOpen:false,applyingAuth:false,
-  guestMoneySeen:null,started:false,storyMode:"continue",guestId:null};
 function netActive(){return NET.phase==="playing"||NET.phase==="lobby";}
 function netSend(obj){
   if(NET.dc&&NET.dc.readyState==="open"){
