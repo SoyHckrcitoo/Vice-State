@@ -1,4 +1,4 @@
-# VICE STATE v0.7 — 91 misiones, 5 capítulos y arranque seguro
+# VICE STATE v0.8 — playtest completo y pulido GOTY
 
 Mundo abierto original de **SoyHckrcitoo** con **doble protagonista**:
 **Marco Vidal** y **Lola Ferrer**, pareja criminal propia. Pulsa **N** (o los
@@ -53,20 +53,37 @@ armadura, misión, posición, coche y configuración.
 | Clic izquierdo / Q | Puñetazo a pie |
 | Ctrl / C | Agacharte a pie (en pantalla completa y en el .exe, Ctrl+WASD no abre nada fuera; en navegador sin pantalla completa Ctrl+W no siempre se puede bloquear) |
 | Ratón | Cámara (clic para capturarlo) · rueda: zoom |
-| Flechas / Q | Girar la cámara sin ratón |
+| Flechas | Girar la cámara sin ratón |
 | Shift | Correr a pie |
 | Espacio | Saltar · freno de mano en coche |
 | F | Entrar / salir de un coche · robar uno ocupado (forcejeo animado) |
 | E | Hablar con cualquier persona / interactuar (taller, gasolinera) |
 | 1–4 | Elegir respuesta en una conversación |
-| C | Cámara: tercera persona / capó / cinematográfica |
+| H | Claxon |
 | R | Radio del coche (3 emisoras originales + apagado) |
 | M | Mapa completo de España |
 | P / Esc | Pausa |
 | F3 | Mostrar FPS |
 | F11 | Pantalla completa (app de Windows) |
 
-## Qué hay en v0.7
+## Qué hay en v0.8
+
+Playtest completo jugando todo el mapa (ciudades, pueblos, autovías, costa,
+montaña, cada tipo de interior, policía 0–5★, misiones de los 5 capítulos y
+la 91) y barrido de bugs: el modo seguro ya no sobrescribe tu guardado,
+guardar en la entrega final no bloquea la partida, la elección del maletín
+no se pierde si estás en pausa, detenido/muerto en coche reaparece bien,
+inventario y diálogo sueltan el ratón, Tab/M no se cuelan en pausa, la
+negociación no se reabre sola, los disparos ya no atraviesan paredes, el
+daño por choque es por golpe y no por frame, el tráfico para en rojo,
+claxon con H, pasos/puertas/derrape/UI suenan, motor y sirena callan en
+pausa, las ciudades fuera de Madrid tienen suelo urbano y plaza, sombras
+también en Baja, estrellas y nubes te siguen por toda España, lluvia fuera
+de los interiores y FSR con buffer HalfFloat y exposición coherente.
+Honestidad: es realismo indie en navegador con assets libres; no es un AAA
+ni «GOTY» literal, es el máximo pulido posible en esta base.
+
+## Qué había en v0.7
 
 Cámara con colisión (no atraviesa edificios, suelo ni pies) y transición suave al entrar, interiores rehechos con mobiliario modelado y luz cálida, coches con daño por piezas (parachoques, capó, cristales, ruedas pinchadas, motor) y gasolina con consumo y repostaje pagando, inventario con Tab, cambio de protagonista con N, cámara con V (tercera lejos/cerca/primera persona), puñetazo con clic o Q, agacharse con Ctrl o C sin abrir nada fuera en pantalla completa/.exe, y secuencia entrar/salir del coche sin bucles. Límite honesto: interiores y modelos son realismo indie en navegador con assets libres, no GTA IV.
 
