@@ -1,4 +1,4 @@
-# VICE STATE v0.8 — playtest completo y pulido GOTY
+# VICE STATE v0.9 — cooperativo online para 2 personas
 
 Mundo abierto original de **SoyHckrcitoo** con **doble protagonista**:
 **Marco Vidal** y **Lola Ferrer**, pareja criminal propia. Pulsa **N** (o los
@@ -48,7 +48,8 @@ armadura, misión, posición, coche y configuración.
 |---|---|
 | W A S D | Moverte / conducir |
 | Tab | Inventario |
-| N | Cambiar de protagonista: Marco ⇄ Lola |
+| N | Cambiar de protagonista: Marco ⇄ Lola (en cooperativo, cada uno es el suyo) |
+| Enter | Chat de texto (cooperativo online) |
 | V | Cámara: tercera lejos / cerca / primera persona |
 | Clic izquierdo / Q | Puñetazo a pie |
 | Ctrl / C | Agacharte a pie (en pantalla completa y en el .exe, Ctrl+WASD no abre nada fuera; en navegador sin pantalla completa Ctrl+W no siempre se puede bloquear) |
@@ -66,7 +67,34 @@ armadura, misión, posición, coche y configuración.
 | F3 | Mostrar FPS |
 | F11 | Pantalla completa (app de Windows) |
 
-## Qué hay en v0.8
+## Qué hay en v0.9: cooperativo online
+
+**Online cooperativo** en el menú principal: uno crea sala y pasa el código
+de 6 caracteres; el otro se une con ese código. En la sala, cada uno elige
+protagonista — quien elige a **Marco** deja a **Lola** al otro y viceversa,
+sin duplicados — y el anfitrión pulsa «Empezar juntos» (historia nueva o
+continuar la suya). Sirve para pasarse las 91 misiones entre los dos: lo que
+complete cualquiera cuenta para ambos.
+
+- Conexión **P2P WebRTC directa** entre los dos PCs, sin cuentas y sin
+  servidor propio: señalización gratuita del servidor público de PeerJS
+  (0.peerjs.com) y STUN público. Nada de datos personales.
+- Se sincroniza: posición/rotación/animación de ambos, coche de cada uno
+  (puedes subir de **pasajero** al coche de tu compañero con F), salud de
+  cada uno, **dinero e inventario compartidos**, misión y paso, estrellas,
+  hora y clima, diálogos de misión para los dos, chat con Enter, ping y
+  nombre/salud del compañero en pantalla y en el minimapa.
+- Policía y bandas atacan al jugador más cercano de los dos. El anfitrión
+  manda en misión/dinero/estrellas; si se cae la conexión, reconecta solo
+  y la historia sigue donde iba. Salir del cooperativo no rompe la partida
+  del otro.
+- Límite honesto: sin servidor TURN de pago, si los dos routers tienen NAT
+  estricta puede no conectar; el juego lo dice claro. En la misma wifi
+  funciona siempre. La ambientación (tráfico/peatones) la simula cada PC;
+  lo compartido de verdad es historia, jugadores, coches y policía/bandas
+  que os persiguen.
+
+## Qué había en v0.8
 
 Playtest completo jugando todo el mapa (ciudades, pueblos, autovías, costa,
 montaña, cada tipo de interior, policía 0–5★, misiones de los 5 capítulos y
