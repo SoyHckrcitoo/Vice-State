@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VICE STATE v0.6.1 — Marco y Lola</title>
+<title>VICE STATE v0.8 — Marco y Lola</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{width:100%;height:100%;overflow:hidden;background:#160b24;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#fff}
@@ -164,7 +164,7 @@
     <button class="btn" id="btnNew">Nueva partida</button>
     <button class="btn" id="btnSettings">Configuración</button>
     <button class="btn" id="btnControls">Controles</button>
-    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.7 · 91 misiones en 5 capítulos · Tab inventario · N cambiar · E hablar · F coche · V cámara</div>
+    <div id="menuFoot">Un mundo abierto original de SoyHckrcitoo · v0.8 · 91 misiones en 5 capítulos · Tab inventario · N cambiar · E hablar · F coche · V cámara</div>
   </div>
 </div>
 
@@ -198,7 +198,7 @@
     <div class="row"><span>Modo PC PATATA 🥔</span><input type="checkbox" id="setPatata"></div>
     <div class="row"><span>Escalado FSR (más FPS)</span>
       <select id="setFsr"><option value="no">No</option><option value="calidad">Calidad 77%</option><option value="equilibrado">Equilibrado 67%</option><option value="rendimiento">Rendimiento 50%</option><option value="ultra">Ultra 40%</option></select></div>
-    <div style="font-size:13px;line-height:1.45;color:#cdbfe8;margin:-4px 0 8px">DLSS es solo de gráficas NVIDIA RTX; en tu Intel usamos FSR, que hace lo mismo: renderiza más pequeño y lo escala con nitidez para ganar FPS.</div>
+    <div style="font-size:13px;line-height:1.45;color:#cdbfe8;margin:-4px 0 8px">DLSS es solo de gráficas NVIDIA RTX; usamos FSR, que hace lo mismo: renderiza más pequeño y lo escala con nitidez para ganar FPS.</div>
     <div class="row"><span>Resolución interna</span>
       <select id="setRes"><option value="0.6">720p aprox.</option><option value="0.8">900p aprox.</option><option value="1">1080p / nativa</option></select></div>
     <div class="row"><span>Clima</span>
@@ -235,12 +235,13 @@
       <tr><td>Ctrl / C</td><td>Agacharse a pie. En pantalla completa y en el .exe, Ctrl+WASD no abre nada fuera</td></tr>
       <tr><td>Espacio</td><td>Saltar a pie · freno de mano en coche</td></tr>
       <tr><td>F</td><td>Entrar / salir de un coche</td></tr>
-      <tr><td>E</td><td>Hablar con cualquier persona / interactuar (puertas, taller, gasolinera)</td></tr>
+      <tr><td>E</td><td>Hablar con cualquier persona / interactuar (taller, gasolinera). Las puertas se cruzan caminando</td></tr>
       <tr><td>1–4</td><td>Elegir respuesta en una conversación</td></tr>
       <tr><td>V</td><td>Cámara: tercera lejos / cerca / primera persona (en coche: capó y cinematográfica)</td></tr>
       <tr><td>Clic izquierdo / Q</td><td>Puñetazo a pie</td></tr>
       <tr><td>F (coche ocupado)</td><td>Robar el coche: puerta, conductor y forcejeo (muévete para cancelar)</td></tr>
-            <tr><td>R</td><td>Radio del coche (3 emisoras + apagado)</td></tr>
+            <tr><td>H</td><td>Claxon</td></tr>
+      <tr><td>R</td><td>Radio del coche (3 emisoras + apagado)</td></tr>
       <tr><td>M</td><td>Mapa completo</td></tr>
       <tr><td>P / Esc</td><td>Pausa</td></tr>
       <tr><td>F3</td><td>Mostrar FPS</td></tr>
@@ -279,7 +280,7 @@
 </div>
 <script>
 "use strict";
-/* Red de seguridad de arranque v0.6: el loading nunca se queda
+/* Red de seguridad de arranque: el loading nunca se queda
    infinito sin explicación. Este script va ANTES del juego. */
 window.__viceSafe=false;
 try{
